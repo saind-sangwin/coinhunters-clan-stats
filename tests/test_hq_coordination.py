@@ -251,6 +251,88 @@ class Coordination(unittest.TestCase):
             2,
         )
 
+    def test_mission_comparison_uses_time_of_contribution_and_identity(self):
+        edge = self.t
+        for t, points, name in [
+            (-100, 91, "Old"),
+            (100, 93, "Old"),
+            (200, 0, "New"),
+            (400, 55, "New"),
+        ]:
+            c.save_roster(self.db, roster(points, name), edge + t)
+
+        def event(key, at, who, amount):
+            return dict(
+                id=key,
+                createdAt=iso(edge + at),
+                actorName=who,
+                type="mission-contribution",
+                info=dict(
+                    missionId="one",
+                    missionKey="scrap-drive",
+                    points=amount,
+                    coins=amount * 10,
+                    items=[dict(amount=2)],
+                ),
+            )
+
+        rows = [
+            event("first", 130, "Old", 3),
+            event("next", 200, "New", 4),
+            event("last", 320, "New", 2),
+        ]
+        c.save_ledger(self.db, "a", rows, edge + 410)
+        c.save_ledger(self.db, "a", rows, edge + 420)
+        for t in (201, 321):
+            c.snapshot(
+                self.db,
+                "a",
+                "mission",
+                dict(mission=dict(id="one", progressPoints=9)),
+                edge + t,
+            )
+        before = self.db.db.total_changes
+        result = w.report(self.db.db, "a", edge + 500, 0, 1, {}, 25)
+        current = result["missions"]
+        self.assertEqual(result["periods"][0]["total"], 55)
+        self.assertEqual((current["total"], current["previous"]["total"]), (6, 3))
+        self.assertEqual((current["coins"], current["items"]), (60, 4))
+        self.assertEqual(len(current["tasks"]), 1)
+        self.assertEqual(current["people"][0]["name"], "New")
+        self.assertEqual(current["people"][0]["previous"], 3)
+        self.assertNotIn("missionId", json.dumps(current))
+        self.assertEqual(before, self.db.db.total_changes)
+
+    def test_mission_gaps_and_ambiguous_player(self):
+        c.save_roster(self.db, roster(30), self.t + 200)
+
+        def read():
+            return w.report(self.db.db, "a", self.t + 300, 0, 1, {}, 25)["missions"]
+
+        self.assertIsNone(read()["total"])
+        c.save_ledger(self.db, "a", [], self.t + 200)
+        self.assertEqual(read()["total"], 0)
+        self.db.db.execute("INSERT INTO contribution_aliases VALUES ('a','o','hunter')")
+        c.save_ledger(
+            self.db,
+            "a",
+            [
+                dict(
+                    id="a",
+                    createdAt=iso(self.t + 250),
+                    type="mission-contribution",
+                    actorName="Hunter",
+                    info=dict(points=4, missionKey="supply-run"),
+                )
+            ],
+            self.t + 275,
+        )
+        result = read()
+        self.assertEqual(
+            (result["total"], result["unassigned"], result["people"]), (4, 4, [])
+        )
+        self.assertTrue(result["partial"])
+
 
 class TelegramLink(unittest.IsolatedAsyncioTestCase):
     async def test_group_ownership_is_checked_for_leader(self):

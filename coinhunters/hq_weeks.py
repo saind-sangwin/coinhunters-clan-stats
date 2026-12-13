@@ -324,6 +324,120 @@ def battles(db, clan, week, log, margin):
     return sorted(events.values(), key=lambda x: -x["end"]), stats
 
 
+def mission_week(db, clan, w, aliases):
+    """The ledger dates individual deposits. Mission snapshots are cumulative."""
+    start, end = w["start"], w["end"]
+    health = db.execute(
+        "SELECT first,last FROM contribution_health WHERE clan=? AND source='ledger'",
+        (clan,),
+    ).fetchone()
+    observed = bool(
+        health and health[0] and health[1] and health[0] < end and health[1] >= start
+    )
+    partial = (
+        w["partial"] or not observed or health[0] > start + 600 or health[1] < end - 600
+    )
+    totals = Counter()
+    players = {}
+    tasks = {}
+    for at, raw in db.execute(
+        "SELECT at,payload FROM contribution_events WHERE clan=? AND at>=? AND at<? ORDER BY at,id",
+        (clan, start, end),
+    ):
+        ev = json.loads(raw)
+        if ev.get("type") != "mission-contribution":
+            continue
+        info = ev.get("info") or {}
+        points = info.get("points")
+        if type(points) not in (int, float) or points < 0:
+            partial = True
+            continue
+        key = info.get("missionKey") or "mission"
+        tid = info.get("missionId") or key
+        value = Counter(
+            points=points,
+            coins=info.get("coins") or 0,
+            items=sum(item.get("amount", 0) for item in info.get("items") or []),
+        )
+        totals.update(value)
+        if tid not in tasks:
+            tasks[tid] = dict(key=key, at=at, points=0, coins=0, items=0)
+        for field, n in value.items():
+            tasks[tid][field] += n
+        name = ev.get("actorName") or ""
+        candidates = aliases.get(name.casefold(), set())
+        if len(candidates) != 1:
+            totals["unassigned"] += points
+            partial = True
+            continue
+        uid = next(iter(candidates))
+        player = players.setdefault(
+            uid, dict(name=name, points=0, coins=0, items=0, tasks={})
+        )
+        task = player["tasks"].setdefault(
+            tid, dict(key=key, at=at, points=0, coins=0, items=0)
+        )
+        for field, n in value.items():
+            task[field] += n
+            player[field] += n
+    for player in players.values():
+        player["tasks"] = list(player["tasks"].values())
+    return dict(
+        total=totals["points"] if observed or tasks else None,
+        partial=partial,
+        coins=totals["coins"],
+        items=totals["items"],
+        unassigned=totals["unassigned"],
+        tasks=list(tasks.values()),
+        count=len(players),
+    ), players
+
+
+def mission_comparison(db, clan, chosen, prior):
+    aliases = defaultdict(set)
+    for uid, name in db.execute(
+        "SELECT user_id,name FROM contribution_aliases WHERE clan=?", (clan,)
+    ):
+        if name:
+            aliases[name.casefold()].add(uid)
+    summary, players = mission_week(db, clan, chosen, aliases)
+    previous, old = mission_week(db, clan, prior, aliases) if prior else (None, {})
+    rows = []
+    for uid in players.keys() | old.keys():
+        profile = (
+            chosen["members"].get(uid)
+            or (prior["members"].get(uid) if prior else None)
+            or players.get(uid)
+            or old[uid]
+        )
+
+        def score(week, info, entries):
+            if uid in entries:
+                return entries[uid]["points"]
+            if week and not info["partial"] and uid in week["members"]:
+                return 0
+            return None
+
+        row = players.get(uid, {})
+        rows.append(
+            dict(
+                name=profile["name"],
+                title=profile.get("title"),
+                points=score(chosen, summary, players),
+                previous=score(prior, previous, old),
+                coins=row.get("coins"),
+                items=row.get("items"),
+                tasks=row.get("tasks", []),
+                previousTasks=old.get(uid, {}).get("tasks", []),
+            )
+        )
+    summary["people"] = sorted(
+        rows, key=lambda x: (-(x["points"] or 0), x["name"].casefold())
+    )
+    summary["previous"] = previous
+    return summary
+
+
 def report(db, clan, now, index, compare, log, margin):
     weeks = load_weeks(db, clan, now)
     if not weeks:
@@ -350,10 +464,12 @@ def report(db, clan, now, index, compare, log, margin):
                 "previous": old.get(uid, {}).get("points"),
             }
         )
+    mission = mission_comparison(db, clan, chosen, prior)
     for w in weeks:
         del w["members"]
     return dict(
         periods=weeks,
+        missions=mission,
         people=sorted(people, key=lambda p: -(p.get("points") or 0)),
         events=events,
     )

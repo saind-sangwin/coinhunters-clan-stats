@@ -805,69 +805,195 @@ window.HQ=(()=>{
       weekly=result;drawWeek()
     }catch{if(host.isConnected)host.replaceChildren(b('Загрузить текущую неделю',()=>{week=0;compare=1;loadWeeks()},'hq-link'))}
   }
+  let missionMode=false, impactPage='players', battleFilter='all', playerSort='useful';
+  const delta=n=>(n>0?'+':'')+num(n);
+  const compactPeriod=w=>day(w.week).slice(0,5)+' – '+day(w.week+518400).slice(0,5);
+  function datePick(periods,chosen,other=false){
+    const opts=periods.flatMap((x,i)=>other&&i===week?[]:[[String(i),stat==='week'&&periods.length>1?compactPeriod(x):(i===0?'Сейчас · ':'')+period(x)]]);
+    return select(opts,String(chosen),k=>{
+      if(other)compare=+k;
+      else{week=+k;compare=week+1<periods.length?week+1:Math.max(0,week-1);battleFilter='all'}
+      weekly=null;loadWeeks()
+    },other?'Неделя для сравнения':'Игровая неделя')
+  }
+  function weekInfo(w){
+    return b(w.waiting?'Ждём сброса':!w.at?'Нет снимка':w.partial?'Неполные данные':'О неделе',()=>{
+      const info=box(strong(period(w)+' · UTC'),note('Последний снимок состава · '+(w.at?date(w.at):'нет данных')));
+      if(w.waiting)info.append(note('Игра ещё не подтвердила сброс очков.'));
+      if(w.partial)info.append(note('Есть пропуск в наблюдениях или не удалось подтвердить границу недели. Показаны известные результаты.'));
+      info.append(note('Итог берётся из последнего достоверного снимка перед сбросом. В миссиях каждый взнос относится к неделе, когда его сделали.'));
+      if(!week)info.append(small(resetTime()));
+      dialog('Игровая неделя',info)
+    },'wk-info'+(w.partial||w.waiting?' wk-gap':''))
+  }
+  function taskList(tasks){
+    const list=e('div',null,'wk-tasks');
+    for(const t of tasks){
+      const name=missions[t.key]||t.key;
+      list.append(line(strong(name),strong(num(t.points)+' очк.')),small('Первый взнос за неделю · '+date(t.at)),
+        small('Монеты · '+num(t.coins)+'　Предметы · '+num(t.items)))
+    }
+    return list
+  }
   function drawWeek(){
     const host=view.querySelector('.week-results');if(!host||!weekly)return;
-    const {periods,people,events}=weekly, w=periods[week],prev=periods[compare];
+    const {periods,events,missions:ledger}=weekly,w=periods[week],prev=periods[compare];
     if(!w){host.replaceChildren(note('За этот период нет снимков'));return}
-    const opts=periods.map((x,i)=>[String(i),(i===0?'Сейчас · ':'')+period(x)]);
-    const pick=select(opts,String(week),k=>{week=+k;compare=week+1<opts.length?week+1:Math.max(0,week-1);weekly=null;loadWeeks()},'Игровая неделя');
-    host.replaceChildren(small('Игровая неделя · UTC'),pick);
-    if(opts.length>1&&stat==='week')host.append(small('Сравнить с'),select(opts.filter(x=>+x[0]!==week),String(compare),k=>{compare=+k;weekly=null;loadWeeks()},'Неделя для сравнения'));
-    if(w.waiting)host.append(note('Ожидаем подтверждения сброса очков'));
-    else if(!w.at)host.append(note('Нет достоверного снимка состава'));
-    else host.append(line(strong(num(w.total)+' очк.'),small('Снимок · '+date(w.at))));
-    if(w.at&&w.partial)host.append(note('Неполные данные · есть пропуск или граница недели не подтверждена'));
-    if(stat==='impact'){impact(host,people,events,w,periods);return}
-    if(w.at&&prev?.at){
-      const diff=w.total-prev.total;
-      host.append(line(small('Изменение по клану'),strong((diff>0?'+':'')+num(diff)+' очк.')))
+    host.replaceChildren();
+    if(stat==='impact'){
+      host.append(datePick(periods,week));impact(host,weekly.people,events,w,periods);return
     }
-    if(prev)host.append(small('Сравнение · '+(prev.at?num(prev.total)+' очк.'+(prev.partial?' · неполные данные':''):'нет данных')));
-    if(!week)host.append(small(resetTime()));
-    const fmt=(n,total)=>!Number.isFinite(n)?'—':statPercent?(total?statShare(n,total):'—'):num(n);
+    const mode=choices([['all','Все очки'],['missions','Миссии']],missionMode?'missions':'all',k=>{missionMode=k==='missions';drawWeek()});
+    host.append(mode);
+    const current=missionMode?ledger:w, prior=missionMode?ledger?.previous:prev;
+    if(!current){host.append(note('Нет сведений о взносах.'));return}
+    const people=missionMode?current.people:weekly.people;
+    const fields=el('div','wk-fields',el('label','',small((!week?'Сейчас':'Неделя')+' · '+new Date(w.week*1000).getUTCFullYear()),datePick(periods,week)));
+    if(periods.length>1&&prev)fields.append(el('label','',small('Сравнить · '+new Date(prev.week*1000).getUTCFullYear()),datePick(periods,compare,true)));
+    host.append(fields);
+    const total=current.total,old=prior?.total;
+    const hero=el('section','wk-summary',line(small(missionMode?'Вклад в миссии':'Очки клана'),weekInfo({...w,partial:current.partial})));
+    const metrics=line(e('strong',total==null?'Нет данных':num(total)+' очк.','wk-total'));
+    if(old!=null&&total!=null)metrics.append(e('b',delta(total-old)+' очк.','wk-diff'));
+    hero.append(metrics);
+    if(prior)hero.append(small('Для сравнения · '+(old==null?'нет данных':num(old)+' очк.'+(prior.partial?' · неполные данные':''))));
+    if(missionMode){
+      if(current.tasks.length){
+        const totals=el('div','',small('Участники · '+num(current.count)+'　Монеты · '+num(current.coins)+'　Предметы · '+num(current.items)),taskList(current.tasks));
+        hero.append(disclosure('По заданиям · '+current.tasks.length,totals))
+      }
+      if(current.unassigned)hero.append(small('Не удалось определить участника · '+num(current.unassigned)+' очк.'));
+      if(!current.tasks.length&&total===0)hero.append(small(current.partial?'В доступной истории взносов нет.':'За неделю взносов не было.'))
+    }else if(w.at)hero.append(small('Снимок · '+date(w.at)));
+    host.append(hero);
+    const fmt=(n,t)=>!Number.isFinite(n)?'—':statPercent?statShare(n,t):num(n);
+    const list=e('section',null,'wk-table');
+    host.append(line(strong(missionMode?'Взносы игроков':'Участники'),statUnits(drawWeek)),list);
     for(const p of people){
       if(p.points==null&&p.previous==null)continue;
       const row=b('',()=>{
-        const info=box(strong(titleOf(p)),note(period(w)+' · '+fmt(p.points,w.total)));
-        if(prev)info.append(note(period(prev)+' · '+fmt(p.previous,prev.total)));
+        const info=box(line(small(period(w)),strong(fmt(p.points,total))));
+        if(missionMode&&p.tasks.length)info.append(taskList(p.tasks));
+        if(prev){
+          info.append(line(small(period(prev)),strong(fmt(p.previous,old))));
+          if(missionMode&&p.previousTasks.length)info.append(taskList(p.previousTasks))
+        }
         if(p.joined)info.append(small('В клане с '+day(Date.parse(p.joined)/1000)));
-        dialog('Результаты игрока',info)
+        dialog(titleOf(p),info)
       },'hq-week');
-      const delta=p.points!=null&&p.previous!=null?p.points-p.previous:null;
-      const bar=e('i');bar.style.width=(w.total?100*(p.points||0)/w.total:0)+'%';
-      row.append(line(e('span',titleOf(p)),strong(fmt(p.points,w.total))),el('div','stat-track',bar));
-      if(prev)row.append(small('Ранее · '+fmt(p.previous,prev.total)+(delta==null?'':'　'+(delta>0?'+':'')+num(delta)+' очк.')));
-      host.append(row)
+      const diff=p.points!=null&&p.previous!=null?p.points-p.previous:null;
+      const bar=e('i');bar.style.width=(total?100*(p.points||0)/total:0)+'%';
+      row.append(line(e('span',titleOf(p)),strong(fmt(p.points,total))),el('div','stat-track',bar));
+      if(prev)row.append(small('Сравнение · '+fmt(p.previous,old)+(diff==null?'':'　'+delta(diff)+' очк.')));
+      list.append(row)
     }
+    if(!list.children.length)list.remove()
+  }
+  const categories=[['useful','Полезный'],['other','Прочий'],['unknown','Неясно']];
+  const efficiency=p=>p.damage?(p.unknown===p.damage?'—':(p.unknown?'от ':'')+statShare(p.useful,p.damage)):'—';
+  function meter(p){
+    const track=e('div',null,'eff-track');
+    track.setAttribute('role','img');
+    track.setAttribute('aria-label',categories.map(([key,title])=>title+' '+num(p[key]||0)).join(', '));
+    for(const [key] of categories){
+      if(!p[key]||!p.damage)continue;
+      const piece=e('i',null,'eff-'+key);
+      piece.style.width=100*p[key]/p.damage+'%';track.append(piece)
+    }
+    return track
+  }
+  function legend(p){
+    return el('div','eff-legend',...categories.map(([key,title])=>el('div','',
+      el('span','',e('i',null,'eff-'+key),title),strong(short(p[key]||0)))))
   }
   function impact(host,people,events,w,periods){
-    const results=people.filter(x=>x.damage>0).sort((a,b)=>b.useful-a.useful);
-    host.append(note('Учитываются завершённые осады. Полезный урон — цели ①/②, победы и отставание до '+data.margin+'%. Неясные интервалы вынесены отдельно.'));
-    const pct=(x,total)=>total?statShare(x,total):'—';
-    const ledger=e('div');
-    for(const z of events){
-      const detail=e('div');
-      for(const [at,prio,text,who] of z.changes)detail.append(note(date(at)+' · '+[badge(prio),text,who].filter(Boolean).join(' · ')));
-      if(z.changes.length)detail.prepend(strong('На финише · '+badge(z.changes.at(-1)[1])));
-      if(!z.changes.length)detail.append(small('История приказов отсутствует'));
-      detail.append(note('Урон · '+short(z.damage)+'　Победитель · '+(z.winner||'—')+'　Отставание · '+(z.gap==null?'—':Math.round(z.gap*100)+'%')));
-      for(const p of results){
-        const r=p.rows.find(a=>a.at===z.end&&a.region===z.region);
-        if(r)detail.append(line(e('span',p.name),strong(short(r.damage))))
+    const results=people.filter(x=>x.damage>0);
+    const sums={damage:0,useful:0,unknown:0,other:0};
+    for(const p of results)for(const k of Object.keys(sums))sums[k]+=p[k]||0;
+    const wins=events.filter(z=>z.won===true).length;
+    const losses=events.filter(z=>z.won===false&&z.damage>0).length;
+    const explain=()=>{
+      const rules=box(strong('Полезный урон'),note('Приказы ① и ②, победы и борьба с отставанием до '+data.margin+'% от урона победителя. Один удар учитывается один раз.'),
+        strong('Прочий'),note('Урон вне этих условий при известном приказе и результате.'),
+        strong('Неясно'),note('Не хватает данных о приказе или результате, либо осада пересекла границу недели. «От» означает минимальную подтверждённую долю, прочерк — оценка пока невозможна.'),
+        small('Всего урона · '+num(sums.damage)),...categories.map(([k,title])=>line(small(title),strong(num(sums[k])))),
+        small('Очки недели · '+num(w.total)+'　Снимок · '+(w.at?date(w.at):'—')));
+      dialog('Как считается доля',rules)
+    };
+    const hero=el('section','wk-summary eff-hero',line(small('Доля полезного урона'),weekInfo(w)));
+    const ratio=b((sums.damage&&sums.unknown===sums.damage?'Нет оценки':efficiency(sums))+'  ⓘ',explain,'eff-ratio');ratio.setAttribute('aria-label','Как считается доля · '+efficiency(sums));
+    hero.append(line(ratio,small('Всего · '+short(sums.damage))),meter(sums),legend(sums));
+    const summary=b('',()=>{impactPage='events';battleFilter='all';drawWeek()},'eff-score');
+    summary.append(strong('Осады · '+events.length),e('span','Победы '+wins),e('span','Поражения '+losses),e('span','›'));
+    hero.append(summary);
+    if(events.length>wins+losses)hero.append(small('Без урона или итога · '+(events.length-wins-losses)));
+    host.append(hero);
+    const sections=[['players','Бойцы'],['events','Осады']];
+    if(data.canEdit)sections.push(['tools','Анализ']);
+    if(!data.canEdit&&impactPage==='tools')impactPage='players';
+    host.append(choices(sections,impactPage,k=>{impactPage=k;drawWeek()}));
+    if(impactPage==='tools'){leadReports(host,people,w,periods);return}
+    const list=e('section',null,'wk-table');let limit=8;
+    function more(rows,render){
+      const draw=()=>{
+        list.replaceChildren();
+        for(const row of rows.slice(0,limit))list.append(render(row));
+        if(rows.length>limit)list.append(b('Показать ещё · '+(rows.length-limit),()=>{limit+=8;draw()},'hq-link'));
+        if(!rows.length)list.append(note('Нет результатов за этот период.'))
+      };draw()
+    }
+    function result(z){return z.won===true?'Победа':z.place?'Место '+z.place:z.damage===0?'Без урона':'Нет итога'}
+    function siege(z){
+      const info=box(line(pic(z.region),strong(result(z)),small(date(z.end))),
+        line(small('Урон клана'),strong(num(z.damage))),line(small('Победитель'),strong(z.winner||'—')),
+        line(small('Отставание'),strong(z.gap==null?'—':statShare(z.gap,1))));
+      if(z.changes.length){
+        info.append(strong('На финише · '+badge(z.changes.at(-1)[1])));
+        for(const [at,prio,text,who] of z.changes)info.append(note(date(at)+' · '+[badge(prio),text,who].filter(Boolean).join(' · ')))
+      }else info.append(small('История приказов отсутствует'));
+      const rows=results.map(p=>[p,p.rows.find(a=>a.at===z.end&&a.region===z.region)]).filter(([,r])=>r).sort((a,b)=>b[1].damage-a[1].damage);
+      if(rows.length)info.append(strong('Вклад бойцов'));
+      for(const [p,r] of rows)info.append(line(e('span',p.name),strong(num(r.damage))));
+      dialog(label(z.region),info)
+    }
+    function player(p){
+      const info=box(line(strong('Полезный урон'),strong(efficiency(p))),meter(p),
+        ...categories.map(([key,title])=>line(small(title),strong(num(p[key])))),
+        line(small('Всего'),strong(num(p.damage))),line(small('Очки недели'),strong(num(p.points))));
+      if(data.canEdit)info.append(line(small('Со всеми вторыми местами'),strong(num(p.wide))));
+      if(flag(p))info.append(note('На проверку · весь урон по одной неприоритетной земле'));
+      info.append(strong('По осадам'));
+      for(const r of p.rows){
+        const z=events.find(x=>x.end===r.at&&x.region===r.region);
+        const part=el('div','eff-detail',line(e('span',label(r.region)),strong(short(r.damage))),
+          small(date(r.at)+' · '+(z?result(z)+' · ':'')+'Удары '+num(r.hits)),meter(r),
+          small(categories.filter(([k])=>r[k]).map(([k,t])=>t+' '+num(r[k])).join(' · ')));
+        info.append(part)
       }
-      ledger.append(disclosure(label(z.region)+' · '+date(z.end)+' · '+(z.won?'Победа':z.place?'Место '+z.place:z.damage===0?'Без урона':'Нет итога'),detail))
+      dialog(titleOf(p),info)
     }
-    host.append(disclosure('Журнал осад · '+events.length,ledger));
-    if(data.canEdit)leadReports(host,people,w,periods);
-    if(!results.length)host.append(note('Нет завершённых осад с зарегистрированным уроном.'));
-    for(const p of results){
-      const detail=e('div');
-      detail.append(note('Очки · '+num(p.points)+'　Всего · '+short(p.damage)+'　Полезный · '+short(p.useful)+'　Прочий · '+short(p.other)+'　Неясно · '+short(p.unknown)));
-      if(data.canEdit)detail.append(small('С учётом всех вторых мест · '+short(p.wide)));
-      if(data.canEdit&&!w.partial&&p.other===p.damage&&new Set(p.rows.map(r=>r.region)).size===1)detail.append(note('На проверку · весь урон по одной неприоритетной земле'));
-      for(const r of p.rows)detail.append(line(e('span',label(r.region)),small(short(r.damage)+' · '+(r.unknown?'неясно':r.useful===r.damage?'цель / борьба':r.useful?'частично':'прочий'))));
-      host.append(disclosure(titleOf(p)+' · '+(p.unknown?'от '+pct(p.useful,p.damage):pct(p.useful,p.damage)),detail))
+    function flag(p){return data.canEdit&&!w.partial&&p.other===p.damage&&new Set(p.rows.map(r=>r.region)).size===1}
+    if(impactPage==='events'){
+      const groups=[['all','Все осады'],['won','Победы'],['lost','Поражения'],['rest','Прочие']];
+      const rows=events.filter(z=>battleFilter==='all'||battleFilter===(z.won===true?'won':z.won===false&&z.damage>0?'lost':'rest'));
+      host.append(line(strong('Журнал · '+rows.length),select(groups,battleFilter,k=>{battleFilter=k;drawWeek()},'Итог осады')),list);
+      more(rows,z=>{
+        const btn=b('',()=>siege(z),'eff-row');
+        btn.append(pic(z.region),el('div','eff-name',strong(label(z.region)),small(date(z.end)+' · '+short(z.damage))),e('b',result(z),z.won?'eff-win':''),e('span','›'));
+        return btn
+      });return
     }
+    const options=[['useful','Полезный урон'],['damage','Весь урон'],['ratio','Доля полезного']];
+    const score=p=>playerSort==='ratio'?(p.unknown===p.damage?-1:p.useful/p.damage):p[playerSort];
+    results.sort((a,b)=>score(b)-score(a)||b.damage-a.damage||a.name.localeCompare(b.name));
+    host.append(line(strong('Бойцы · '+results.length),select(options,playerSort,k=>{playerSort=k;drawWeek()},'Сортировка бойцов')),list);
+    more(results,p=>{
+      const btn=b('',()=>player(p),'eff-row');
+      const name=el('div','eff-name',line(strong(p.name),small((p.unknown===p.damage?'Неясно':short(p.useful))+' из '+short(p.damage))),meter(p));
+      if(flag(p))name.append(e('small','На проверку','hq-gold'));
+      btn.append(name,e('b',efficiency(p),p.unknown?'eff-unsure':'eff-win'),e('span','›'));
+      return btn
+    })
   }
   function leadReports(host,people,w,periods){
     const list=e('div');
@@ -970,8 +1096,7 @@ window.HQ=(()=>{
     }
     if(stat==='detail'||stat==='plan'){load({route:stat==='plan'?'huntplan':'reports',days:statsDays});return}
     if(['week','impact'].includes(stat)){
-      if(stat==='week')view.append(statUnits(drawWeek));
-      view.append(el('section','hq-card week-results'));weekly=null;loadWeeks()
+      view.append(el('section','week-results'));weekly=null;loadWeeks()
     }
     if(stat==='history'){
       const list=box(note('Загружаем историю…'));view.append(list);
