@@ -232,3 +232,19 @@ body.hq {
 .hq .cycle-alert p{margin:5px 0 0}
 .hq .plan-history .hq-card{display:grid;gap:8px}
 .hq .plan-history .hq-line strong{flex:none}
+
+.hq .week-results, .hq .week-results details[open]>div {display:grid;gap:9px;min-width:0}
+.hq .week-results>* {min-width:0;max-width:100%}
+.hq .week-results .hq-select,.hq .hq-dialog .hq-select{width:100%;min-width:0;box-sizing:border-box}
+.hq .week-results .hq-week{text-align:left}
+.hq .hq-vote{min-width:58px;padding:10px;border-radius:12px;background:#211d30;color:#dedbe7}
+.hq .hq-vote[aria-pressed=true]{background:var(--green);color:#181323}
+.hq .hq-line:has(.hq-vote)>strong{margin-right:auto}
+.hq .hq-line input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--green)}
+.hq .read-detail summary{overflow-wrap:anywhere;cursor:pointer}
+.hq .week-results .hq-line>span{overflow-wrap:anywhere}
+.hq .week-results .hq-line>strong{font-variant-numeric:tabular-nums}
+
+.hq #view[data-section=stats]>.hq-switch:first-child:has(button:nth-child(6)){display:grid;grid-template-columns:1fr 1fr 1.5fr}
+.hq #view[data-section=stats]>.hq-switch:first-child button{min-width:0;padding-inline:3px}
+.hq #view[data-section=clan]>.hq-link{margin-bottom:9px}

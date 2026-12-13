@@ -206,6 +206,9 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(endpoint, "/clan")
                 return roster
 
+            # Even an exact username match cannot grant leadership.
+            self.assertEqual((await query("plans")).status, 403)
+            self.state.set("hq_links", {"11": "a"})
             with patch.object(contributions, "get", resolve):
                 data = await (await query("plans")).json()
             self.assertEqual(len(data["cycles"]), 4)

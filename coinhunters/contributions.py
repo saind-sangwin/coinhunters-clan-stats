@@ -42,7 +42,7 @@ def schema(state):
 
 
 def health(state, clan, source, now, error=None, gap=0):
-    if source in ("mission", "ledger") and not error:
+    if source in ("mission", "ledger", "roster") and not error:
         last = state.db.execute(
             "SELECT last FROM contribution_health WHERE clan=? AND source=?",
             (clan, source),
@@ -176,6 +176,49 @@ def save_siege(state, clan, data, now):
         )
 
 
+def reconcile_stats_win(state, clan, region, data, history, now):
+    """Reconcile the statistics projection only, after save_siege validates the report.
+    An interim peak can exceed the official damage. Keep the source snapshots.
+    """
+    if data.get("region") != region or not data.get("to") or not data.get("from"):
+        return
+    end, start = timestamp(data["to"]), timestamp(data["from"])
+    if now < end or not start < end:
+        return
+    winner = next(
+        (
+            x
+            for x in history
+            if x["clanId"] == clan and abs(timestamp(x["wonAt"]) - end) < 1
+        ),
+        None,
+    )
+    if not winner:
+        return
+    players = {
+        p["userId"]: (int(p["damage"]), int(p["hits"]))
+        for p in data["attackers"]
+        if (p.get("clan") or {}).get("id") == clan
+    }
+    if not players or sum(d for d, _ in players.values()) != int(winner["damage"]):
+        return
+    current = {
+        uid: (d, h)
+        for uid, d, h in state.db.execute(
+            "SELECT user_id,damage,hits FROM contribution_sieges "
+            "WHERE clan=? AND region=? AND starts=? AND ends=?",
+            (clan, region, start, end),
+        )
+    }
+    if current.keys() != players.keys() or current == players:
+        return
+    state.db.executemany(
+        "UPDATE contribution_sieges SET damage=?,hits=? "
+        "WHERE clan=? AND region=? AND starts=? AND ends=? AND user_id=?",
+        [(d, h, clan, region, start, end, uid) for uid, (d, h) in players.items()],
+    )
+
+
 def check_siege_history(state, clan, region, history, since):
     """A missed winning siege must not silently disappear from the denominator."""
     if not isinstance(history, list):
@@ -266,6 +309,9 @@ async def collect_sieges(state, game, cfg):
                         "siege_history:" + land["region"],
                         history,
                         time.time(),
+                    )
+                    reconcile_stats_win(
+                        state, clan, land["region"], data, history, time.time()
                     )
                 since = state.get("history_start", now)
                 check_siege_history(state, clan, land["region"], history, since)

@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from html import escape
 
-from . import siege_routes
+from . import hq_ops, hq_roles, siege_routes
 from .common import MonitorError
 from .emojis import emoji_html, read_emojis
 from .location_icons import location_html, read_location_emojis
@@ -35,7 +35,8 @@ def pending_updates(state, updates, chat_id):
         if (
             message.get("chat", {}).get("id") == chat_id
             and (
-                COMMAND.match(message.get("text", ""))
+                hq_roles.link_update(update)
+                or COMMAND.match(message.get("text", ""))
                 or siege_routes.COMMAND.match(message.get("text", ""))
             )
         ) or (
@@ -153,11 +154,19 @@ def planned_damage(target):
     return base, ammo
 
 
-def attendance_member(target, user):
+def attendance_member(target, user, state=None):
+    links = state.get("hq_links", {}) if state is not None else {}
+    linked = links.get(str(user["id"]))
+    if linked:
+        return linked if linked in target["shelter_members"] else None
     votes = target.get("attendance", {})
     previous = votes.get(str(user["id"]))
     members = target["shelter_members"]
-    if previous and previous["member_id"] in members:
+    if (
+        previous
+        and previous["member_id"] in members
+        and previous["member_id"] not in links.values()
+    ):
         return previous["member_id"]
     username = user.get("username", "").lstrip("@").lower()
     matches = [
@@ -165,7 +174,7 @@ def attendance_member(target, user):
         for uid, m in members.items()
         if username and str(m.get("name") or "").lstrip("@").lower() == username
     ]
-    if len(matches) != 1:
+    if len(matches) != 1 or matches[0] in links.values():
         return None
     if any(
         uid != str(user["id"]) and vote["member_id"] == matches[0]
@@ -198,6 +207,12 @@ def render_target(target, cfg):
     parts = [
         f"<h2>🎯 Цель атаки · {location} {escape(NAMES.get(target['region'], target['region']))}</h2>"
     ]
+    if target.get("proposal") and not target.get("order_label"):
+        parts.append(
+            "<p>Предложение участника · приоритет назначает руководство в Штабе.</p>"
+        )
+    if target.get("order_label"):
+        parts.append("<p><b>" + escape(target["order_label"]) + "</b></p>")
     status = "Свободна" if land["state"] == "free" else "Осада"
     if target.get("closed"):
         status = "Цель закрыта: осада завершилась или сменилась"
@@ -333,6 +348,22 @@ async def refresh_targets(state, telegram, snapshot, cfg, game=None):
         ensure_shelter_members(target, state)
         target["routes"] = report
         observe_target(target, snapshot)
+        order = (
+            state.get("hq_orders_v1", {}).get("orders", {}).get(target["region"], {})
+        )
+        target["order_label"] = ""
+        if order.get("expires", 0) > time.time() and (
+            not order.get("start") or order["start"] == target.get("siege_start")
+        ):
+            target["order_label"] = (
+                (
+                    "⛔ Не атакуем"
+                    if order["priority"] == -1
+                    else "Приоритет " + str(order["priority"])
+                )
+                + " "
+                + order.get("text", "")
+            )
         target["dirty"] = True
         state.set("attack_targets", targets)
         await edit_target(telegram, target, cfg)
@@ -391,6 +422,35 @@ async def create_target(state, telegram, game, cfg, update):
     except MonitorError:
         target["routes"] = None
     observe_target(target, snapshot)
+    # Proposals never create a priority by implication.
+    target["proposal"] = True
+    if cfg.get("own_clan_id") and hasattr(state, "db"):
+        from .headquarters import latest, save_order
+
+        roster = latest(state.db, cfg["own_clan_id"], "roster")
+        if roster:
+            user = message.get("from", {})
+            uid = hq_roles.identity(state, user.get("id"))
+            if hq_roles.role(roster, uid) in ("Leader", "Officer"):
+                from .contributions import get
+
+                fresh = await get(game, "/clan")
+                if fresh.get("id") == roster["id"] and hq_roles.role(fresh, uid) in (
+                    "Leader",
+                    "Officer",
+                ):
+                    existing = (
+                        state.get("hq_orders_v1", {}).get("orders", {}).get(region, {})
+                    )
+                    if existing.get("expires", 0) <= time.time():
+                        save_order(
+                            state,
+                            fresh,
+                            dict(region=region, priority=1, text="Цель из чата клана"),
+                            {z["region"]: z for z in snapshot["lands"]},
+                            int(time.time()),
+                        )
+                    target["proposal"] = False
     targets[tid] = target
     state.set("attack_targets", targets)
     try:
@@ -451,7 +511,7 @@ async def handle_callback(state, telegram, game, cfg, query):
         if target.get("closed"):
             await answer("Эта осада завершилась.")
             return
-        member_id = attendance_member(target, query["from"])
+        member_id = attendance_member(target, query["from"], state)
         if member_id is None:
             await answer("Не удалось сопоставить ваш Telegram с участником клана.")
             return
@@ -524,13 +584,14 @@ async def handle_callback(state, telegram, game, cfg, query):
                 await answer("Эта осада завершилась.")
                 return
             ensure_shelter_members(target, state)
-            if attendance_member(target, query["from"]) != session["member_id"]:
+            if attendance_member(target, query["from"], state) != session["member_id"]:
                 await answer("Не удалось сопоставить ваш Telegram с участником клана.")
                 return
             target.setdefault("attendance", {})[str(uid)] = {
                 "member_id": session["member_id"],
                 "attending": session["attending"],
             }
+            hq_ops.chat_answer(state, target, uid, "attending", session["attending"])
             target["dirty"] = True
         del sessions[token]
         # Consume confirmation together with the choice; duplicate clicks cannot overwrite newer choices.
@@ -635,6 +696,7 @@ async def handle_callback(state, telegram, game, cfg, query):
             state.set("attack_targets", targets)
             await answer("Эта осада завершилась.")
             return
+        hq_ops.chat_answer(state, target, uid, session["kind"], session["count"] > 0)
         target["contributions"].setdefault(str(uid), {})[session["kind"]] = session[
             "count"
         ]
@@ -668,7 +730,9 @@ async def process_updates(state, telegram, game, cfg):
     for update in state.get("target_updates", []):
         unavailable = False
         try:
-            if "callback_query" in update:
+            if hq_roles.link_update(update):
+                await hq_roles.chat_link(state, telegram, game, cfg, update)
+            elif "callback_query" in update:
                 await handle_callback(
                     state, telegram, game, cfg, update["callback_query"]
                 )

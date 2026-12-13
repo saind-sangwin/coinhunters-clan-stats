@@ -10,18 +10,20 @@ from pathlib import Path
 from aiohttp import web
 
 from . import (
-    market,
-    showcase,
-    siege_forecast,
     alerts,
     board_lifecycle,
     command_menu,
     condo,
     contributions,
+    hq_ops,
+    headquarters,
     land_limits,
+    market,
     miniapp,
     pagination,
     pin_notices,
+    showcase,
+    siege_forecast,
     siege_messages,
     targets,
 )
@@ -120,6 +122,12 @@ async def run():
         try:
             await contributions.collect(state, game, cfg)
             state.set("contribution_worker_error", None)
+            roster = headquarters.latest(state.db, cfg["own_clan_id"], "roster")
+            if roster:
+                await attempt(
+                    "shelter inventory",
+                    hq_ops.refresh_order_inventory(state, game, roster, time.time()),
+                )
         except Exception:
             state.set("contribution_worker_error", "Не удалось обновить состав клана.")
             raise
@@ -134,6 +142,12 @@ async def run():
         state.set("latest", dict(at=observed, snapshot=snapshot))
         siege_forecast.observe(state, observed, snapshot, cfg)
         alerts.observe(state, snapshot, cfg)
+
+        async def coordinate():
+            hq_ops.observe(state, snapshot, cfg["own_clan_id"], time.time())
+            await hq_ops.notify(state, bot, snapshot, time.time())
+
+        await attempt("siege coordination", coordinate())
         parts = pagination.compose_messages(
             snapshot, None, datetime.now(timezone.utc).isoformat(), cfg
         )

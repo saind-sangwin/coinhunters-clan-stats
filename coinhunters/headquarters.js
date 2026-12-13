@@ -82,7 +82,7 @@ window.HQ=(()=>{
   }
   async function request(body){
     const r=await fetch('/api',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json',Authorization:tg.initData},body:JSON.stringify(body)});
-    if(r.status===401||r.status===403&&!['order','finished'].includes(body.part)){deny();throw Error()}
+    if(r.status===401||r.status===403&&(!body.part||body.part==='overview')){deny();throw Error()}
     if(!r.ok)throw Error(String(r.status));return r.json()
   }
   const get=(part,more={})=>request({route:'hq',part,...more});
@@ -114,7 +114,7 @@ window.HQ=(()=>{
       accept(result);
       if(page==='map'||page==='stats'&&stat==='missed')live();
       if(page==='people'&&!view.contains(document.activeElement))people();
-      if(page==='stats'&&stat==='week')drawWeek();
+      if(page==='stats'&&['week','impact'].includes(stat))loadWeeks();
     }catch{
       if(!hidden)$('notice').textContent=data?'Не удалось обновить штаб. Показан последний снимок.':'Данные штаба пока недоступны.'
     }finally{refreshing=false}
@@ -153,8 +153,8 @@ window.HQ=(()=>{
   const byPriority=(a,b)=>(order(a)?.priority||99)-(order(b)?.priority||99)||byTime(a,b);
   const left=x=>x.used==null?'Нет точной оценки':(x.capacity-x.used)+' из '+x.capacity;
   function suggested(){
-    const live=data.lands.filter(active).sort(byTime);
-    const jobs=data.lands.filter(order).sort(byPriority);
+    const live=data.lands.filter(z=>active(z)&&order(z)?.priority!==-1).sort(byTime);
+    const jobs=data.lands.filter(z=>order(z)?.priority>0).sort(byPriority);
     return jobs.find(z=>order(z).fighter&&order(z).fighter===data.viewerName)
       ||jobs.find(z=>!order(z).fighter)||live[0]||jobs[0]
   }
@@ -253,7 +253,7 @@ window.HQ=(()=>{
     if(!owners)return null;
     const cap=owners.reduce((s,r)=>s+r.capacity,0);
     const used=owners.some(r=>r.used==null)?null:owners.reduce((s,r)=>s+r.used,0);
-    return {owners,cap,used,missed:owners.filter(r=>r.used!=null&&r.used<r.capacity)}
+    return {owners,cap:z.strikes.capacity??cap,used:'used' in z.strikes?z.strikes.used:used,missed:owners.filter(r=>r.used!=null&&r.used<r.capacity)}
   }
   const timers=new Set(['sieges']);
   function stamp(z){
@@ -277,18 +277,18 @@ window.HQ=(()=>{
     pin.dataset.tone=!z?'none':z.mine||leader(z)?.mine?'us':active(z)?'war':z.status;
     const count=mode==='homes'?flats(k):here(k).length;
     const caption=mode==='homes'?'квартир':'наших';
-    const flag=mode==='fighter'?(chosen?'★':''):mode==='orders'?(job?'★'+job.priority:''):
-      mode==='sieges'&&job?'★'+job.priority:count;
+    const flag=mode==='fighter'?(strikeBadge(z,person)||(chosen?'★':'')):mode==='orders'?(job?(job.priority<0?'⛔':'★'+job.priority):''):
+      mode==='sieges'&&job?(job.priority<0?'⛔':'★'+job.priority):count;
     if(timers.has(mode)&&z&&['free','owned','siege'].includes(z.status))pin.append(stamp(z));
     if(flag){
       const marker=e('span',flag,'cw-flag');
       if(typeof flag==='string')marker.classList.add('land-star');
       marker.onclick=ev=>{
-        ev.stopPropagation();showLand(k,mode==='homes'?'homes':typeof flag==='number'||person?'players':'siege')
+        ev.stopPropagation();showLand(k,mode==='homes'?'homes':strikeBadge(z,person)?'homes':typeof flag==='number'||person?'players':'siege')
       };
       pin.append(marker)
     }
-    pin.setAttribute('aria-label',[p.label,z&&status(z),job&&'приоритет '+job.priority,
+    pin.setAttribute('aria-label',[p.label,z&&status(z),job&&badge(job.priority),
       mode==='homes'&&!data.apartments?'квартиры уточняются':caption+' '+count].filter(Boolean).join(' · '))
   }
   function filterTools(){
@@ -318,7 +318,8 @@ window.HQ=(()=>{
     if(mode==='fighter'){
       if(team&&!opponents?.groups.some(g=>g.tag===team))team='';
       const who=group();
-      if(!who.some(p=>p.name===fighter))fighter=who[0]?.name||'';
+      if(!who.some(p=>p.name===fighter))fighter=(!team&&me()?.name)||who[0]?.name||'';
+      host.append(small('★ позиция · ✓ использовано · число — остаток ударов · ? нет точной оценки'));
       const locate=()=>{const q=point(group().find(x=>x.name===fighter)?.region);if(q){selected=q.id;center(q.id,2)}paint()};
       host.append(line(select([['',data.clan.tag],...(opponents?.groups||[]).map(g=>[g.tag,g.tag])],team,k=>{team=k;fighter='';filterTools();locate()},'Клан бойца'),
         select(who.map(p=>[p.name,p.name]),fighter,k=>{fighter=k;locate()},'Боец')))
@@ -387,10 +388,11 @@ window.HQ=(()=>{
     const key=z.region,job=order(z),st=strikes(z);
     const row=b('',()=>showLand(key,mode==='homes'?'homes':'siege'),'land-row');
     row.dataset.key=key;row.classList.toggle('current',selected===key);
-    const title=strong((job?'★ '+job.priority+' · ':'')+label(key));
+    const title=strong((job?badge(job.priority)+' · ':'')+label(key));
     const description=[z.status==='special'?'':balance(z),'Наших · '+here(key).length];
     if(mode==='homes'&&data.apartments)description.push('Квартир · '+flats(key));
     const text=el('span','land-text',title,small(description.filter(Boolean).join(' · ')));
+    if(st?.cap)text.append(small('Из убежищ · '+(st.used??'?')+' / '+st.cap+' уд.'));
     if(job)text.append(e('span',[job.fighter||'Весь клан',job.text].filter(Boolean).join(' · '),'hq-gold'));
     if(st?.missed.some(x=>x.name===data.viewerName))text.append(small('Ваши удары · ≈ '+left(st.missed.find(x=>x.name===data.viewerName))));
     row.append(pic(key),text,z.end?clock(z.end):small('›'));
@@ -449,7 +451,7 @@ window.HQ=(()=>{
       const pos=d.querySelector('.hq-scroll').scrollTop;
       const timer=z?.end?clock(z.end):small('');
       hero.replaceChildren(line(strong('Наших на месте · '+here(key).length),timer));
-      if(job)hero.append(e('b','★ Приоритет '+job.priority+' · '+(job.fighter||'Весь клан'),'hq-gold'));
+      if(job)hero.append(e('b',badge(job.priority)+' · '+(job.fighter||'Весь клан'),'hq-gold'));
       if(z)hero.append(note(active(z)?(mine(z)?'Урон клана · '+num(mine(z).damage):'Урон клана не зафиксирован'):status(z)));
       for(const [i,x] of [...bar.children].entries())x.setAttribute('aria-pressed',String(tab===['siege','players','homes','loot'][i]));
       content.replaceChildren();
@@ -463,7 +465,7 @@ window.HQ=(()=>{
           }
           if(z.end)content.append(small((active(z)?'Конец осады':'Освобождение')+' · '+date(z.end)));
           if(active(z)){
-            content.append(strong(balance(z)));
+            preparation(z,content,st);content.append(strong(balance(z)));
             for(const s of z.scores)content.append(line(e('span',(s.leader?'♛ ':'')+s.tag+(s.mine?' · мы':'')),strong(num(s.damage))));
             if(!st)content.append(small(!z.strikes?'Нет совпадающего снимка участников и урона.':'Ожидаем сверку убежищ.'));
             else if(!st.cap)content.append(small('Нет учтённых убежищ для ударов.'));
@@ -495,7 +497,7 @@ window.HQ=(()=>{
           content.append(e('h3',tag+' · '+names.length));
           for(const name of names){
             const matches=tag===data.clan.tag?here(key).filter(p=>p.name===name):[];
-            content.append(matches.length===1?b(name+'  ›',()=>profile(matches[0]),'land-member'):note(name))
+            content.append(matches.length===1?b(name+'  ›',()=>profile(matches[0]),'land-member'):note(name+(opponents?.groups.find(g=>g.tag===tag)?.last?.[name]?' · вход '+ago(opponents.groups.find(g=>g.tag===tag).last[name]):'')))
           }
         }
         content.append(small('Учитываются наш клан, владельцы земель и участники осад. Позиции · '+date(data.rosterAt)));
@@ -556,7 +558,7 @@ window.HQ=(()=>{
   }
   function editOrder(z,parent){
     const old=order(z);
-    const level=select([['1','1 · Главная'],['2','2 · Важная'],['3','3 · Резерв']],String(old?.priority||1),()=>{},'Приоритет');
+    const level=select([['1','1 · Главная'],['2','2 · Важная'],['3','3 · Резерв'],['-1','⛔ Не атакуем']],String(old?.priority||1),()=>{},'Приоритет');
     const member=select([['','Весь клан'],...data.people.map(p=>[p.name,p.name])],old?.fighter||'',()=>{},'Исполнитель');
     const text=e('textarea',null,'hq-select');
     text.maxLength=180;text.value=old?.text||'';text.placeholder='Задача для участников';
@@ -580,20 +582,25 @@ window.HQ=(()=>{
       for(const p of sorted){
         const row=b('',()=>profile(p),'hq-person');
         row.append(pic(p.region||'unknown'),el('span','hq-stack',strong((p.role==='Leader'?'♛ ':p.role==='Veteran'?'★ ':'')+p.name),small(label(p.region)+(order(land(p.region))?' · ★ Цель':''))),
-          el('span','hq-stack',strong(short(p.power)),small([p.weapon,p.level].filter(x=>x!=null).join(' · ')||'—')));
+          el('span','hq-stack',strong(short(p.power)),small(p.title||roles[p.role]||'—')));
         list.append(row)
       }
       if(!sorted.length)list.append(empty('Никого не нашли.'))
     }
     input.oninput=()=>{search=input.value;draw()};
-    const orderBy=select([['power','Сила'],['weekly','Очки недели'],['name','Имя'],['region','Локация'],['level','Ур. оружия']],sort,k=>{sort=k;draw()},'Сортировка');
+    const orderBy=select([['power','Сила'],['weekly','Очки недели'],['name','Имя'],['region','Локация'],['last','Время входа']],sort,k=>{sort=k;draw()},'Сортировка');
     view.replaceChildren(line(input,orderBy),counter,list);draw()
   }
   function profile(p){
-    const d=dialog(p.name,box(line(pic(p.region||'unknown'),strong(label(p.region))),note((roles[p.role]||p.role||'Участник')+(p.recruit?' · Новобранец':'')),
+    const d=dialog(titleOf(p),box(line(pic(p.region||'unknown'),strong(label(p.region))),note((roles[p.role]||p.role||'Участник')+(p.recruit?' · Новобранец':'')),
       line(small('Сила'),strong(num(p.power))),line(small('Оружие'),strong((p.weapon||'—')+(p.level!=null?' · '+p.level:''))),
       line(small('Очки недели'),strong(num(p.weekly))),line(small('Очки за всё время'),strong(num(p.lifetime)))));
     const content=d.querySelector('.hq-scroll');
+    content.append(note('Последний вход · '+ago(p.last)+'　Убежища · '+date(p.checked)));
+    if(data.canEdit)content.append(syncButton(p.name));
+    if(head()&&p.linked)content.append(b('Отозвать привязку',()=>{
+      const c=dialog('Отозвать привязку?',strong(p.name),action('Подтвердить','unlink',()=>({name:p.name}),()=>{c.close();d.close();open('people')}))
+    },'hq-link'));
     if(data.points.some(q=>q.id===p.region))content.append(b('Показать на карте',()=>{
       d.close();panel?.d.close();showingList=false;selected=p.region;mode='fighter';team='';fighter=p.name;open('map');
       center(p.region,2.5)
@@ -620,10 +627,10 @@ window.HQ=(()=>{
     const m=data.mission;
     if(m?.key)view.append(el('section','hq-card clan-mission',line(strong(missions[m.key]||'Задание клана'),e('b',num(m.rewardHunt)+' HUNT','hq-gold')),
       meter(m.progressPoints,m.requiredPoints),line(small(num(m.progressPoints)+' / '+num(m.requiredPoints)+' очк.'),small(m.status==='completed'?'Выполнено':'До '+date(Date.parse(m.expiresAt)/1000)))));
-    view.append(kpis);
+    view.append(kpis);clanTools();
     const levels=box();
     for(const [k,v] of Object.entries(c.skills))levels.append(line(e('span',(k===data.skill?'★ ':'')+(skills[k]||k)),strong('Ур. '+v)));
-    if(data.canEdit){
+    if(head()){
       const choice=select([['','Без цели'],...Object.keys(c.skills).map(k=>[k,skills[k]||k])],data.skill||'',()=>{},'Цель развития');
       levels.append(b('Выбрать цель развития',()=>{
         const commit=b('Сохранить цель',()=>save({region:'skill',skill:choice.value},d,commit,()=>open('clan')),'hq-primary');
@@ -650,7 +657,7 @@ window.HQ=(()=>{
     catch{host.replaceChildren(b('Повторить загрузку',()=>resultInto(host,part,render),'hq-link'))}
   }
   function switches(){
-    const list=[['detail','Вклад'],['week','Неделя'],['history','Захваты'],['missed','Удары']];
+    const list=[['detail','Вклад'],['week','Неделя'],['impact','Эффективность'],['history','Захваты'],['missed','Удары']];
     list.push(['plan','Доли HUNT']);
     return choices(list,stat,k=>{stat=k;open('stats')})
   }
@@ -670,22 +677,253 @@ window.HQ=(()=>{
     if(day.getTime()+3600000<=now()*1000)day.setUTCDate(day.getUTCDate()+7);
     return 'Сброс · '+date(day.getTime()/1000)+'–'+new Date(+day+3600000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+' · местное время'
   }
-  function drawWeek(){
-    const list=view.querySelector('.week-results');if(!list)return;
-    const people=[...data.people].sort((a,b)=>(b.weekly||0)-(a.weekly||0));
-    const total=people.reduce((sum,p)=>sum+(p.weekly||0),0);
-    const value=p=>statPercent?statShare(p.weekly,total):num(p.weekly);
-    const base=statPercent?total:people[0]?.weekly;
-    list.replaceChildren(strong('Очки с понедельника'),small(resetTime()),
-      note('У клана · '+num(total)+' очк.'+(statPercent&&total>0?' · 100%':'')));
-    if(statPercent&&!total)list.append(small('Доли появятся после первых очков.'));
-    const user=me(),myPlace=people.indexOf(user);
-    if(myPlace>=0)list.append(b('Моё место · '+(myPlace+1)+' из '+people.length+' · '+value(user)+(statPercent?'':' очк.'),()=>profile(user),'hq-link'));
-    for(const [i,p] of people.entries()){
-      const bar=e('i');bar.style.width=(base>0?(p.weekly||0)*100/base:0)+'%';
-      const row=b('',()=>profile(p),'hq-week');
-      row.append(line(e('span',(i+1)+'. '+p.name),strong(value(p))),el('div','stat-track',bar));list.append(row)
+  const titleOf=p=>[p.name,p.title].filter(Boolean).join(' · ');
+  const head=()=>data.isLeader??data.canEdit;
+  const badge=n=>n===-1?'⛔ Не атакуем':n?'★ '+n:'Без приказа';
+  const ago=t=>!t?'нет данных':now()-t<3600?Math.max(0,Math.floor((now()-t)/60))+' мин назад':date(t);
+  const action=(text,part,args,done,style='hq-link')=>{
+    const btn=b(text,async()=>{
+      btn.disabled=true;
+      try{
+        const response=await get(part,args());
+        if(hidden)return;
+        accept(response);btn.disabled=false;done()
+      }catch(err){
+        btn.disabled=false;btn.textContent=String(err).includes('429')?'Подождите минуту':'Не удалось · повторить'
+      }
+    },style);return btn
+  };
+  function strikeBadge(z,person){
+    if(!z||!active(z)||team||!person||!data.canEdit&&(!data.verified||person.name!==data.viewerName))return '';
+    const st=strikes(z);if(!st)return '?';
+    const x=st.owners.find(r=>r.name===person.name);
+    return !x?'':x.used==null?'?':x.used===x.capacity?'✓':String(x.capacity-x.used)
+  }
+  function preparation(z,host,st){
+    if(st?.cap){
+      host.append(line(strong('Из убежищ'),strong(st.used==null?'Неясно':st.used+' из '+st.cap+' · оценка')));
+      if(data.canEdit&&st.missed.length)host.append(note('Ещё могут помочь · '+st.missed.map(x=>x.name+' ×'+(x.capacity-x.used)).join(', ')))
     }
+    if(data.verified&&z.event&&z.end>now()){
+      const answer=z.myAnswer||{};
+      const form=box(strong('Моя готовность'),small('Ответы видит руководство. Обновлено · '+date(answer.at)));
+      for(const [field,title] of [['attending','Успею'],['bomb','Бомбы'],['dynamite','Динамит']]){
+        const row=line(strong(title));
+        for(const v of [true,false]){
+          const btn=action(v?'Да':'Нет','ready',()=>({region:z.region,event:z.event,answer:{[field]:v}}),()=>panel?.draw(),'hq-vote');
+          btn.setAttribute('aria-pressed',String(answer[field]===v));row.append(btn)
+        }
+        form.append(row)
+      }
+      host.append(form)
+    }
+    if(data.canEdit&&z.answers){
+      const list=e('div');
+      for(const p of z.answers){
+        const flag=k=>p[k]==null?'—':(p[k]?'да':'нет')+(now()-(p[k+'At']||p.at)>3600?'*':'');
+        list.append(line(strong(p.name),small(date(p.at))),note('Успеет · '+flag('attending')+'　💣 '+flag('bomb')+'　🧨 '+flag('dynamite')))
+      }
+      list.append(small('— нет ответа　* ответ старше часа'));
+      host.append(disclosure('Готовность · '+z.answers.length+' из '+data.people.length,list))
+    }
+    for(const l of z.limits||[])host.append(small(l.tag+(l.blocked?' · захват ограничен лимитом':' · при победе освободится '+label(l.release))))
+  }
+  function syncButton(name){
+    const btn=action(name?'Обновить убежища':'Проверить все убежища','refresh',()=>({name}),async()=>{
+      btn.disabled=true;
+      try{
+        while(data.progress?.running&&btn.isConnected&&!hidden){
+          btn.textContent='Проверка · '+data.progress.done+' / '+data.progress.total;
+          await new Promise(r=>setTimeout(r,2300));
+          if(btn.isConnected&&!hidden)accept(await get('overview'))
+        }
+        if(btn.isConnected)btn.textContent=data.progress?.ok?'Обновлено · '+date(data.people.find(p=>p.name===name)?.checked||data.homesAt):'Проверка неполная'
+      }catch{btn.textContent='Проверить повторно'}finally{btn.disabled=false}
+    });return btn
+  }
+  function manage(){
+    const d=dialog('Управление кланом'),host=d.querySelector('.hq-scroll');
+    function done(){d.close();lastOthers=0;open('clan')}
+    const tags=e('input',null,'hq-select');tags.value=(data.watch||[]).join(', ');tags.maxLength=180;
+    const threshold=e('input',null,'hq-select');threshold.type='number';threshold.min='0';threshold.max='100';threshold.value=data.margin??25;
+    const checkbox=e('input');checkbox.type='checkbox';checkbox.checked=data.reminders;
+    host.append(box(small('Соперники · до 8 тегов через запятую'),tags,
+      small('Допустимое отставание от победителя, %'),threshold,
+      el('label','hq-line',checkbox,e('span','Напоминания в чат за 90, 30 и 10 минут и об освобождении земель')),
+      action('Сохранить','settings',()=>({watch:tags.value.split(',').map(t=>t.trim()).filter(Boolean),margin:Number(threshold.value),reminders:checkbox.checked}),done,'hq-primary')));
+    host.append(strong('Заявки на привязку'),small('Сверьте Telegram ID с участником до подтверждения.'));
+    for(const r of data.requests||[]){
+      const buttons=line();
+      for(const ok of [true,false])buttons.append(action(ok?'Подтвердить':'Отклонить','decide',()=>({key:r.key,approve:ok}),done));
+      host.append(box(strong(r.name),small((r.handle?'@'+r.handle+' · ':'')+r.tg+' · '+date(r.at)),buttons))
+    }
+    if(!data.requests?.length)host.append(note('Заявок нет'))
+  }
+  function clanTools(){
+    if(data.verified===false){
+      const link=box(strong('Подтвердить игровой ник'),note('Подтверждение откроет опросы и личные отметки. В чате клана доступна команда /link игровой_ник.'));
+      if(data.requested)link.append(small('Ожидает подтверждения руководством'));
+      else if(data.viewerName&&data.people.find(p=>p.name===data.viewerName)?.role==='Leader')link.append(small('Главе нужно отправить /link в чат клана. Заявку подтверждает владелец группы.'));
+      else if(data.viewerName)link.append(action('Запросить привязку · '+data.viewerName,'bind',()=>({name:data.viewerName}),()=>open('clan')));
+      view.append(link)
+    }
+    if(head())view.append(actionPanel());
+    if(data.canEdit)view.append(syncButton());
+    const rivalsBox=box(strong('Соперники'));
+    for(const tag of data.watch||[]){
+      const r=opponents?.groups?.find(x=>x.tag===tag),i=r?.info;
+      const summary=e('div');
+      if(i){
+        summary.append(note('Репутация · '+num(i.reputation)+'　Опыт · '+short(i.xp)+'　Казна · '+short(i.treasuryCoins)));
+        for(const [k,v] of Object.entries(r.skills||{}))summary.append(line(e('span',skills[k]||k),strong(num(v))))
+      }
+      const counts=new Map();for(const [k] of r?.people||[])counts.set(k,(counts.get(k)||0)+1);
+      for(const [k,n] of [...counts].sort((a,b)=>b[1]-a[1]))summary.append(b(label(k)+' · '+n,()=>showLand(k,'players'),'hq-link'));
+      if(!r)summary.append(small('Нет свежих данных'));
+      summary.append(b('Победы и урон',()=>{
+        const panel=e('div');dialog('Захваты · '+tag,panel);
+        resultInto(panel,'history',({rows})=>{
+          for(const row of rows.filter(x=>x.tag===tag).slice(0,40))panel.append(line(e('span',label(row.region)+' · '+date(row.at)),strong(short(row.damage))));
+          if(!panel.children.length)panel.append(note('Нет записей'))
+        })
+      },'hq-link'));
+      rivalsBox.append(disclosure(tag+' · '+(r?r.people.length+' на карте':'—'),summary))
+    }
+    if(data.watch?.length)view.append(rivalsBox)
+  }
+  function actionPanel(){return b('Управление кланом'+(data.requests?.length?' · '+data.requests.length:''),manage,'hq-link')}
+  let week=0,compare=1,weekly=null,weekSerial=0;
+  const day=t=>new Date(t*1000).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',timeZone:'UTC'});
+  const period=w=>day(w.week)+' — '+day(w.week+518400);
+  async function loadWeeks(){
+    const host=view.querySelector('.week-results'),serial=++weekSerial;
+    if(!host)return;
+    if(!weekly)host.replaceChildren(note('Сверяем снимки…'));
+    try{
+      const result=await get('weeks',{index:week,compare});
+      if(!host.isConnected||serial!==weekSerial)return;
+      weekly=result;drawWeek()
+    }catch{if(host.isConnected)host.replaceChildren(b('Загрузить текущую неделю',()=>{week=0;compare=1;loadWeeks()},'hq-link'))}
+  }
+  function drawWeek(){
+    const host=view.querySelector('.week-results');if(!host||!weekly)return;
+    const {periods,people,events}=weekly, w=periods[week],prev=periods[compare];
+    if(!w){host.replaceChildren(note('За этот период нет снимков'));return}
+    const opts=periods.map((x,i)=>[String(i),(i===0?'Сейчас · ':'')+period(x)]);
+    const pick=select(opts,String(week),k=>{week=+k;compare=week+1<opts.length?week+1:Math.max(0,week-1);weekly=null;loadWeeks()},'Игровая неделя');
+    host.replaceChildren(small('Игровая неделя · UTC'),pick);
+    if(opts.length>1&&stat==='week')host.append(small('Сравнить с'),select(opts.filter(x=>+x[0]!==week),String(compare),k=>{compare=+k;weekly=null;loadWeeks()},'Неделя для сравнения'));
+    if(w.waiting)host.append(note('Ожидаем подтверждения сброса очков'));
+    else if(!w.at)host.append(note('Нет достоверного снимка состава'));
+    else host.append(line(strong(num(w.total)+' очк.'),small('Снимок · '+date(w.at))));
+    if(w.at&&w.partial)host.append(note('Неполные данные · есть пропуск или граница недели не подтверждена'));
+    if(stat==='impact'){impact(host,people,events,w,periods);return}
+    if(w.at&&prev?.at){
+      const diff=w.total-prev.total;
+      host.append(line(small('Изменение по клану'),strong((diff>0?'+':'')+num(diff)+' очк.')))
+    }
+    if(prev)host.append(small('Сравнение · '+(prev.at?num(prev.total)+' очк.'+(prev.partial?' · неполные данные':''):'нет данных')));
+    if(!week)host.append(small(resetTime()));
+    const fmt=(n,total)=>!Number.isFinite(n)?'—':statPercent?(total?statShare(n,total):'—'):num(n);
+    for(const p of people){
+      if(p.points==null&&p.previous==null)continue;
+      const row=b('',()=>{
+        const info=box(strong(titleOf(p)),note(period(w)+' · '+fmt(p.points,w.total)));
+        if(prev)info.append(note(period(prev)+' · '+fmt(p.previous,prev.total)));
+        if(p.joined)info.append(small('В клане с '+day(Date.parse(p.joined)/1000)));
+        dialog('Результаты игрока',info)
+      },'hq-week');
+      const delta=p.points!=null&&p.previous!=null?p.points-p.previous:null;
+      const bar=e('i');bar.style.width=(w.total?100*(p.points||0)/w.total:0)+'%';
+      row.append(line(e('span',titleOf(p)),strong(fmt(p.points,w.total))),el('div','stat-track',bar));
+      if(prev)row.append(small('Ранее · '+fmt(p.previous,prev.total)+(delta==null?'':'　'+(delta>0?'+':'')+num(delta)+' очк.')));
+      host.append(row)
+    }
+  }
+  function impact(host,people,events,w,periods){
+    const results=people.filter(x=>x.damage>0).sort((a,b)=>b.useful-a.useful);
+    host.append(note('Учитываются завершённые осады. Полезный урон — цели ①/②, победы и отставание до '+data.margin+'%. Неясные интервалы вынесены отдельно.'));
+    const pct=(x,total)=>total?statShare(x,total):'—';
+    const ledger=e('div');
+    for(const z of events){
+      const detail=e('div');
+      for(const [at,prio,text,who] of z.changes)detail.append(note(date(at)+' · '+[badge(prio),text,who].filter(Boolean).join(' · ')));
+      if(z.changes.length)detail.prepend(strong('На финише · '+badge(z.changes.at(-1)[1])));
+      if(!z.changes.length)detail.append(small('История приказов отсутствует'));
+      detail.append(note('Урон · '+short(z.damage)+'　Победитель · '+(z.winner||'—')+'　Отставание · '+(z.gap==null?'—':Math.round(z.gap*100)+'%')));
+      for(const p of results){
+        const r=p.rows.find(a=>a.at===z.end&&a.region===z.region);
+        if(r)detail.append(line(e('span',p.name),strong(short(r.damage))))
+      }
+      ledger.append(disclosure(label(z.region)+' · '+date(z.end)+' · '+(z.won?'Победа':z.place?'Место '+z.place:z.damage===0?'Без урона':'Нет итога'),detail))
+    }
+    host.append(disclosure('Журнал осад · '+events.length,ledger));
+    if(data.canEdit)leadReports(host,people,w,periods);
+    if(!results.length)host.append(note('Нет завершённых осад с зарегистрированным уроном.'));
+    for(const p of results){
+      const detail=e('div');
+      detail.append(note('Очки · '+num(p.points)+'　Всего · '+short(p.damage)+'　Полезный · '+short(p.useful)+'　Прочий · '+short(p.other)+'　Неясно · '+short(p.unknown)));
+      if(data.canEdit)detail.append(small('С учётом всех вторых мест · '+short(p.wide)));
+      if(data.canEdit&&!w.partial&&p.other===p.damage&&new Set(p.rows.map(r=>r.region)).size===1)detail.append(note('На проверку · весь урон по одной неприоритетной земле'));
+      for(const r of p.rows)detail.append(line(e('span',label(r.region)),small(short(r.damage)+' · '+(r.unknown?'неясно':r.useful===r.damage?'цель / борьба':r.useful?'частично':'прочий'))));
+      host.append(disclosure(titleOf(p)+' · '+(p.unknown?'от '+pct(p.useful,p.damage):pct(p.useful,p.damage)),detail))
+    }
+  }
+  function leadReports(host,people,w,periods){
+    const list=e('div');
+    const low=e('input',null,'hq-select');low.type='number';low.min='0';low.value=0;
+    const roster=e('div');
+    function filter(){
+      roster.replaceChildren();
+      for(const p of people){
+        const current=data.people.find(x=>x.name===p.name);
+        const reasons=[];
+        if(week===0&&current?.last&&now()-current.last>3*86400)reasons.push('вход · '+date(current.last));
+        if(p.points!=null&&p.points<=Number(low.value))reasons.push(num(p.points)+' очк.');
+        if(reasons.length)roster.append(line(strong(titleOf(p)),small(reasons.join(' · ')+(Date.parse(p.joined)/1000>w.start?' · новичок':''))))
+      }
+      if(!roster.children.length)roster.append(note('Совпадений нет'))
+    }
+    low.oninput=filter;filter();list.append(small('Очков не больше указанного или последний вход больше 3 суток назад для текущей недели'),low,roster);
+    host.append(disclosure('Низкая активность',list));
+    const calc=e('div');
+    const money=(p,k)=>p.at?num(p.income?.[k]||0):'—';
+    for(const [key,title] of [['hunt','HUNT'],['reputation','Репутация']]){
+      const full=periods.slice(1).filter(x=>x.at&&!x.partial).map(x=>x.income?.[key]||0);
+      calc.append(line(strong(title),strong(money(w,key))),small('Земли · '+money(w,'land-yield-'+key)+'　Задания · '+money(w,'mission-completed-'+key)));
+      if(full.length)calc.append(note('В среднем · '+num(Math.round(100*full.reduce((a,b)=>a+b,0)/full.length)/100)+'　Лучший итог · '+num(Math.max(...full))+'　Недель · '+full.length))
+    }
+    const cap=data.clan.landCap;
+    if(data.yieldInterval&&cap&&data.tiers?.length>=cap&&data.yieldHunt){
+      const ticks=Math.floor(604800000/data.yieldInterval);
+      calc.append(note('Ориентир при непрерывном удержании '+cap+' лучших земель за 7 дней · '+num(ticks*cap*data.yieldHunt)+' HUNT и '+num(ticks*data.tiers.slice(0,cap).reduce((a,b)=>a+b,0))+' базовой репутации. Без перерывов, заданий и бонусов.'))
+    }
+    host.append(disclosure('Доход клана',calc));
+    if(!head())return;
+    const field=(title,value)=>{
+      const x=e('input',null,'hq-select');x.type='number';x.min=0;x.value=value;x.setAttribute('aria-label',title);return x
+    };
+    const bank=field('Банк HUNT',w.income?.['land-yield-hunt']||0),limit=field('Потолок на игрока',0),threshold=field('Порог клана',0),points=field('Порог очков',0),percent=field('Доля полезного урона',0);
+    const selectTitle=select([['','Все титулы'],...Array.from(new Set(people.map(p=>p.title).filter(Boolean))).map(t=>[t,t])],'',calculate,'Титул');
+    const out=e('div'),sim=e('div');
+    sim.append(note('Пробный расчёт без выплат. До порога клана доли по очкам, после — по полезному урону с потолком. Ноль отключает ограничение. Неясные результаты исключены.'));
+    for(const x of [bank,threshold,limit,percent,points]){
+      sim.append(small(x.getAttribute('aria-label')+([limit,threshold].includes(x)?', млрд':'')),x);x.oninput=calculate
+    }
+    sim.append(small('К кому применить порог очков'),selectTitle,out);
+    function calculate(){
+      out.replaceChildren();
+      if(w.partial||!w.at){out.append(note('Для моделирования нужна неделя без пропусков.'));return}
+      const pool=people.filter(p=>p.points!=null&&!p.unknown&&
+        (selectTitle.value&&p.title!==selectTitle.value||p.points>=+points.value)&&
+        (!+percent.value||p.damage&&p.useful*100/p.damage>=+percent.value));
+      const byDamage=pool.reduce((s,p)=>s+p.useful,0)>=+threshold.value*1e9;
+      const weights=pool.map(p=>byDamage?Math.min(p.useful,+limit.value>0?limit.value*1e9:Infinity):p.points);
+      const total=weights.reduce((a,b)=>a+b,0);
+      out.append(note(!total?'Нет подходящих результатов':byDamage?'По полезному урону':'По очкам'));
+      if(total)pool.forEach((p,i)=>{if(weights[i])out.append(line(strong(p.name),small((Math.max(0,bank.value)*weights[i]/total).toFixed(3)+' HUNT')))})
+    }
+    calculate();host.append(disclosure('Модель распределения HUNT',sim))
   }
   function planHistory(host,{cycles}){
     const day=t=>new Date(t*1000).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',timeZone:'Asia/Novosibirsk'});
@@ -726,13 +964,14 @@ window.HQ=(()=>{
   }
   function stats(){
     view.append(switches());
-    if(stat==='plan'&&data.canEdit){
+    if(stat==='plan'&&head()){
       const host=e('section',null,'plan-history');host.append(note('Загружаем задания…'));view.append(host);
       resultInto(host,'plans',result=>planHistory(host,result));return
     }
     if(stat==='detail'||stat==='plan'){load({route:stat==='plan'?'huntplan':'reports',days:statsDays});return}
-    if(stat==='week'){
-      view.append(statUnits(drawWeek),el('section','hq-card week-results'));drawWeek()
+    if(['week','impact'].includes(stat)){
+      if(stat==='week')view.append(statUnits(drawWeek));
+      view.append(el('section','hq-card week-results'));weekly=null;loadWeeks()
     }
     if(stat==='history'){
       const list=box(note('Загружаем историю…'));view.append(list);
@@ -756,9 +995,10 @@ window.HQ=(()=>{
     host.replaceChildren(note('Текущие осады · сначала приоритетные. Указан расчётный остаток ударов на момент сверки, без квартир на продаже.'));
     for(const z of rows){
       const st=strikes(z),target=order(z);
-      const row=box(line(pic(z.region),strong((target?'№'+target.priority+' · ':'')+label(z.region)),clock(z.end)));
+      const row=box(line(pic(z.region),strong((target?badge(target.priority)+' · ':'')+label(z.region)),clock(z.end)));
       if(!st)row.append(small('Пока нет согласованных данных.'));
       else{
+        if(st.cap)row.append(small('Использовано · '+(st.used??'?')+' / '+st.cap+' по клану'));
         for(const p of st.owners)row.append(line(e('span',p.name),strong(p.used==null?'Неясно':(p.capacity-p.used)+' из '+p.capacity)));
         if(!st.cap)row.append(small('Нет учтённых убежищ'))
       }
@@ -772,7 +1012,7 @@ window.HQ=(()=>{
         resultInto(list,'finished',result=>{
           list.replaceChildren();
           for(const r of result.rows){
-            const summary=box(strong('№'+r.priority+' · '+label(r.region)),small('Конец · '+date(r.end)+' · убежища на '+date(r.observed)));
+            const summary=box(strong(badge(r.priority)+' · '+label(r.region)),small('Конец · '+date(r.end)+' · убежища на '+date(r.observed)));
             if(!r.homes)summary.append(note('Нет полного итогового снимка.'));
             else if(!r.homes.length)summary.append(note('Нет учтённых убежищ.'));
             else for(const x of r.homes)summary.append(line(e('span',x.name),strong(x.used==null?'Неясно':(x.capacity-x.used)+' из '+x.capacity)));

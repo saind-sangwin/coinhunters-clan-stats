@@ -1,4 +1,4 @@
-"""Clan dashboard projections. Never send game objects or player IDs to the browser."""
+"""Clan dashboard projections. Keep game objects and game identifiers server-side."""
 
 import asyncio
 import json
@@ -12,7 +12,16 @@ from urllib.parse import quote
 import httpx
 from aiohttp import web
 
-from . import clan_map, contributions, siege_forecast, targets
+from . import (
+    clan_map,
+    contributions,
+    hq_ops,
+    hq_roles,
+    hq_weeks,
+    shelters,
+    siege_forecast,
+    targets,
+)
 from .common import MonitorError
 from .render import parse_time
 from .shelters import condo_level
@@ -112,7 +121,10 @@ def inventory_by_region(roster, inv, now):
     grouped = defaultdict(dict)
     seen = set()
     for uid, member in members.items():
-        if member.get("status") != "ok":
+        if (
+            member.get("status") != "ok"
+            or now - (member.get("observed_at") or inv.get("attempted_at", 0)) >= 600
+        ):
             return None
         counts = Counter()
         for asset in member["shelters"]:
@@ -126,19 +138,12 @@ def inventory_by_region(roster, inv, now):
     return grouped
 
 
-def member(roster, user):
-    username = (user.get("username") or "").lstrip("@").casefold()
-    matches = [
-        m
-        for m in roster["members"]
-        if username and (m["user"].get("name") or "").lstrip("@").casefold() == username
-    ]
-    return matches[0] if len(matches) == 1 else None
-
-
-def officer(roster, user):
-    m = member(roster, user)
-    return bool(m and roster.get("leaderId") and m["userId"] == roster["leaderId"])
+def viewer_name(roster, user):
+    login = user.get("username")
+    login = (login or "").lstrip("@").casefold()
+    names = [m["user"].get("name") for m in roster["members"]]
+    matched = [n for n in names if login and n and n.lstrip("@").casefold() == login]
+    return matched[0] if len(matched) == 1 else None
 
 
 def save_order(state, roster, body, lands, now):
@@ -164,7 +169,7 @@ def save_order(state, roster, body, lands, now):
         )
         if (
             type(priority) is not int
-            or priority not in range(4)
+            or priority not in range(-1, 4)
             or not isinstance(text, str)
             or len(text) > 180
             or not isinstance(who, str)
@@ -184,6 +189,7 @@ def save_order(state, roster, body, lands, now):
                 start=land.get("siegeStartAt"),
             )
     state.set(key, data)
+    hq_ops.track(state, lands, now)
 
 
 def active_orders(scoped, lands, now):
@@ -206,9 +212,9 @@ def active_orders(scoped, lands, now):
             "siegeStartAt"
         ):
             continue
-        order = orders.setdefault(
-            key, dict(priority=1, text="Цель из чата клана", fighter="")
-        )
+        if key not in orders:
+            continue
+        order = orders[key]
         order["chat"] = True
         order["planned"] = sum(targets.planned_damage(row))
     return data.get("skill"), orders
@@ -220,13 +226,15 @@ def remember_targets(scoped, orders, lands, owners, attacks, now):
         return
     key = "hq_observed_orders_v1"
     saved = scoped.get(key, {})
-    current = {k: v for k, v in saved.items() if v["end"] > now - 30 * 86400}
+    current = {k: dict(v) for k, v in saved.items() if v["end"] > now - 30 * 86400}
     for region, order in orders.items():
         z = lands[region]
         end = moment(z.get("siegeEndsAt"))
         if z["state"] != "siege" or not end or end <= now or not z.get("siegeStartAt"):
             continue
         event = region + "/" + z["siegeStartAt"]
+        if event in current:
+            current[event]["priority"] = order["priority"]
         if event not in current:
             current[event] = dict(
                 region=region,
@@ -243,6 +251,7 @@ def remember_targets(scoped, orders, lands, owners, attacks, now):
 
 def finished_targets(scoped, clan, now):
     result = []
+    log = scoped.get("hq_log", {})
     for event in sorted(
         scoped.get("hq_observed_orders_v1", {}).values(), key=lambda e: -e["end"]
     ):
@@ -272,12 +281,13 @@ def finished_targets(scoped, clan, now):
                     event["capacity"],
                     final=True,
                 )
+        changes = log.get(region + "/" + event["start"], {}).get("changes", [])
         result.append(
             dict(
                 region=region,
                 end=end,
                 observed=event["observed"],
-                priority=event["priority"],
+                priority=changes[-1][1] if changes else event["priority"],
                 homes=stats["homes"] if stats else None,
             )
         )
@@ -294,6 +304,9 @@ def project_roster(r):
             dict(
                 name=u.get("name") or "Участник",
                 role=m.get("rank"),
+                title=m.get("title") or "",
+                last=moment(u.get("lastLoginAt")),
+                joined=moment(m.get("joinedAt")),
                 recruit=bool(m.get("isRecruit")),
                 region=u.get("currentRegion"),
                 weapon=u.get("weapon"),
@@ -386,6 +399,8 @@ class Headquarters:
         self.state, self.game, self.world = state, game, world
         self.cache, self.locks = {}, defaultdict(asyncio.Lock)
         self.slots = asyncio.Semaphore(2)
+        self.progress = {}
+        self.week_slots = asyncio.Semaphore(1)
 
     async def cached(self, key, ttl, fn):
         async with self.locks[key]:
@@ -435,7 +450,7 @@ class Headquarters:
                 break
         return rows
 
-    async def opponents(self, clan, lands):
+    async def opponents(self, clan, lands, watch=()):
         clans = {}
         for land in lands.values():
             for c in [land.get("owner")] + [
@@ -443,6 +458,12 @@ class Headquarters:
             ]:
                 if c and c["id"] != clan:
                     clans[c["id"]] = c["tag"]
+
+        if watch:
+            ranks = await self.cached("ranking", 300, self.ranking)
+            for entry in ranks or []:
+                if entry["id"] != clan and entry["tag"] in watch:
+                    clans[entry["id"]] = entry["tag"]
 
         async def one(cid):
             async def fetch():
@@ -463,6 +484,26 @@ class Headquarters:
                 return dict(
                     tag=r["tag"],
                     at=int(time.time()),
+                    info={
+                        k: r.get(k)
+                        for k in (
+                            "level",
+                            "xp",
+                            "reputation",
+                            "treasuryCoins",
+                            "landCap",
+                        )
+                    },
+                    skills={
+                        k: v
+                        for k, v in (r.get("skills") or {}).items()
+                        if type(v) is int
+                    },
+                    last={
+                        m["user"].get("name"): moment(m["user"].get("lastLoginAt"))
+                        for m in r["members"]
+                        if m["user"].get("name")
+                    },
                     people=[
                         [
                             m["user"]["currentRegion"],
@@ -481,6 +522,60 @@ class Headquarters:
             missing=[clans[c] for c, g in zip(clans, batch) if not g],
         )
 
+    async def manual(self, scoped, clan, client, current, name, now):
+        target = hq_roles.by_name(current, name)["userId"] if name else None
+        key = (clan, "homes", "")
+        async with self.world.locks[key]:
+            job = self.world.jobs.get(clan)
+            old = self.world.inventory.get(clan) or scoped.get("clan_shelters") or {}
+            progress = self.progress.get(clan, {})
+            if (job and not job.done()) or now < max(
+                old.get("blocked_until", 0), progress.get("at", 0) + 60
+            ):
+                raise web.HTTPTooManyRequests()
+            batch = dict(
+                id=clan,
+                tag=current["tag"],
+                members=shelters.member_records(current),
+                at=now,
+            )
+            progress = self.progress[clan] = dict(
+                at=now,
+                done=0,
+                total=1 if target else len(batch["members"]),
+                running=True,
+            )
+
+            async def collect():
+                try:
+                    inv = await shelters.collect_shelters(
+                        client,
+                        batch,
+                        old,
+                        selected=target,
+                        sequential=True,
+                        progress=progress,
+                    )
+                    self.world.inventory[clan] = inv
+                    self.world.cache.pop(key, None)
+                    progress["ok"] = (
+                        inv["members"][target].get("status") == "ok"
+                        if target
+                        else inv["complete"]
+                    )
+                    if inv["complete"]:
+                        self.world.cache[key] = (
+                            time.monotonic() + 60,
+                            self.world.homes(inv),
+                        )
+                        scoped.set("clan_shelters", inv)
+                except Exception:
+                    progress["ok"] = False
+                finally:
+                    progress["running"] = False
+
+            self.world.jobs[clan] = asyncio.create_task(collect())
+
     async def query(self, clan, user, body, resolve):
         state = scoped = self.state
         now = time.time()
@@ -492,9 +587,11 @@ class Headquarters:
             for x in board.get("lands", [])
             if x["region"] in clan_map.POINTS
         }
+        settings = scoped.get("hq_settings", {})
+        watch = settings.get("watch", [])
         part = body.get("part", "overview")
         if part == "opponents":
-            return await self.opponents(clan, lands)
+            return await self.opponents(clan, lands, watch)
         if part == "ranking":
             ranking = await self.cached("ranking", 300, self.ranking)
             if ranking is None:
@@ -514,7 +611,20 @@ class Headquarters:
             )
         if part == "history":
             return dict(rows=history_rows(state.db, clan, clan_map.POINTS))
-        if part not in ("overview", "order", "shelters", "finished", "plans"):
+        if part not in (
+            "overview",
+            "order",
+            "shelters",
+            "finished",
+            "plans",
+            "weeks",
+            "ready",
+            "settings",
+            "bind",
+            "decide",
+            "refresh",
+            "unlink",
+        ):
             raise ValueError()
         roster = latest(state.db, clan, "roster")
         if not roster or roster.get("id") != clan:
@@ -526,33 +636,156 @@ class Headquarters:
             )
         }
         fresh = 0 <= now - (health.get("roster") or 0) < 300
-        viewer = member(roster, user) if fresh else None
-        can_edit = fresh and officer(roster, user)
+        uid = hq_roles.identity(scoped, user["id"])
+        role = hq_roles.role(roster, uid) if fresh else None
+        can_edit = role in ("Leader", "Officer")
+        leader = role == "Leader"
+        if part == "weeks":
+            index, compare = body.get("index", 0), body.get("compare", 1)
+            if any(type(v) != int or not 0 <= v < 52 for v in (index, compare)):
+                raise ValueError()
+            margin = settings.get("margin", 25)
+
+            async def build():
+                path = state.db.execute("PRAGMA database_list").fetchone()[2]
+                args = (clan, now, index, compare, scoped.get("hq_log", {}), margin)
+                if path:
+                    async with self.week_slots:
+                        return await asyncio.to_thread(hq_weeks.readonly, path, *args)
+                return hq_weeks.report(state.db, *args)
+
+            result = await self.cached(
+                ("weeks", clan, index, compare, margin), 60, build
+            )
+            if result is None:
+                raise ValueError()
+            return result
         if part == "finished":
             if not can_edit:
                 raise web.HTTPForbidden()
+            _, current = await resolve()
+            if current.get("id") != clan or hq_roles.role(
+                current, hq_roles.identity(scoped, user["id"])
+            ) not in ("Leader", "Officer"):
+                raise web.HTTPForbidden()
             return dict(rows=finished_targets(scoped, clan, now))
-        if part in ("plans", "order"):
-            if not can_edit or (
-                part == "order" and (not observed or not 0 <= now - observed < 300)
+        if part in (
+            "plans",
+            "order",
+            "settings",
+            "ready",
+            "bind",
+            "decide",
+            "refresh",
+            "unlink",
+        ):
+            only_leader = (
+                part in ("plans", "settings", "decide", "unlink")
+                or body.get("region") == "skill"
+            )
+            if (
+                not fresh
+                or (only_leader and not leader)
+                or (part in ("order", "refresh") and not can_edit)
+                or (part == "ready" and not role)
+                or (
+                    part in ("order", "ready")
+                    and (not observed or not 0 <= now - observed < 300)
+                )
             ):
                 raise web.HTTPForbidden()
-            _, current = await resolve()
-            if current.get("id") != clan or not officer(current, user):
+            client, current = await resolve()
+            actor = hq_roles.identity(scoped, user["id"])
+            current_role = hq_roles.role(current, actor)
+            if current.get("id") != clan or current_role != role or actor != uid:
                 raise web.HTTPForbidden()
             if part == "plans":
                 from .hunt_payouts import plan_history
 
                 return plan_history(scoped, clan, now)
-            save_order(scoped, current, body, lands, now)
+            if part == "order":
+                save_order(scoped, current, body, lands, now)
+            if part == "bind":
+                if (
+                    hq_roles.by_name(current, body.get("name"))["user"]["name"]
+                    .lstrip("@")
+                    .casefold()
+                    != (user.get("username") or "").lstrip("@").casefold()
+                ):
+                    raise web.HTTPForbidden()
+                hq_roles.request_link(scoped, current, user, body.get("name"), now)
+            if part == "decide":
+                hq_roles.decide(
+                    scoped,
+                    current,
+                    user,
+                    body.get("key"),
+                    body.get("approve") is True,
+                    now,
+                )
+            if part == "unlink":
+                target = hq_roles.by_name(current, body.get("name"))["userId"]
+                links = scoped.get("hq_links", {})
+                scoped.set("hq_links", {k: v for k, v in links.items() if v != target})
+            if part == "ready":
+                land = lands.get(body.get("region"))
+                if (
+                    not land
+                    or body.get("event") != hq_ops.key(land)
+                    or not isinstance(body.get("answer"), dict)
+                ):
+                    raise ValueError()
+                hq_ops.ready(scoped, land, actor, body["answer"], time.time())
+                hq_ops.update_target(scoped, land, user["id"], actor, body["answer"])
+            if part == "settings":
+                tags = body.get("watch", watch)
+                margin = body.get("margin", settings.get("margin", 25))
+                if (
+                    not isinstance(tags, list)
+                    or len(tags) > 8
+                    or any(
+                        not isinstance(t, str) or not 1 <= len(t) <= 24 for t in tags
+                    )
+                    or type(margin) != int
+                    or not 0 <= margin <= 100
+                ):
+                    raise ValueError()
+                watch = list(dict.fromkeys(tags))
+                settings = dict(
+                    watch=watch, margin=margin, reminders=body.get("reminders") is True
+                )
+                scoped.set("hq_settings", settings)
+            if part == "refresh":
+                await self.manual(scoped, clan, client, current, body.get("name"), now)
         pending = False
         if part == "shelters":
             status = await self.world.query(clan, resolve, dict(layer="homes"))
             pending = bool(status.get("pending"))
         inv = self.world.inventory.get(clan) or scoped.get("clan_shelters") or {}
+        saved = scoped.get("clan_shelters") or {}
+        if saved.get("attempted_at", 0) > inv.get("attempted_at", 0) and saved.get(
+            "complete"
+        ):
+            inv = saved
         owners = inventory_by_region(roster, inv, now) if fresh else None
         skill, orders = active_orders(scoped, lands, now)
         people, info = project_roster(roster)
+        linked = hq_roles.member(roster, uid) if role else None
+        viewer = (
+            linked["user"].get("name")
+            if linked
+            else viewer_name(roster, user)
+            if fresh
+            else None
+        )
+        bindings = scoped.get("hq_links", {})
+        for p, m in zip(people, roster["members"]):
+            p["checked"] = (
+                inv.get("members", {}).get(m["userId"], {}).get("observed_at")
+            )
+            if leader:
+                p["linked"] = m["userId"] in bindings.values()
+        readiness = scoped.get("hq_ready", {})
         try:
             if observed:
                 if getattr(self, "_forecast_at", None) != observed:
@@ -610,12 +843,71 @@ class Headquarters:
                     attacks,
                     owners[region] if owners is not None else None,
                 )
+            if land["state"] == "siege":
+                row["event"] = hq_ops.key(land)
+                answers = readiness.get(row["event"], {}).get("answers", {})
+                if role:
+                    row["myAnswer"] = answers.get(uid, {})
+                if can_edit:
+                    row["answers"] = [
+                        dict(name=m["user"].get("name"), **answers[m["userId"]])
+                        for m in roster["members"]
+                        if m["userId"] in answers
+                    ]
+                row["limits"] = (
+                    hq_ops.limits(board, land, clan, now)
+                    if observed and now - observed < 300
+                    else []
+                )
+                strikes = row.get("strikes")
+                if strikes and strikes.get("homes") is not None:
+                    group = strikes["homes"]
+                    strikes["capacity"] = sum(x["capacity"] for x in group)
+                    strikes["used"] = (
+                        sum(x["used"] for x in group)
+                        if all(x["used"] is not None for x in group)
+                        else None
+                    )
+                    if not can_edit:
+                        strikes["homes"] = [
+                            x
+                            for x in group
+                            if linked
+                            and x["name"] == viewer
+                            and sum(p["name"] == viewer for p in people) == 1
+                        ]
             rows.append(row)
         mission = (latest(state.db, clan, "mission") or {}).get("mission") or {}
         return dict(
             clan=info,
             people=people,
-            viewerName=viewer["user"]["name"] if viewer else None,
+            viewerName=viewer,
+            verified=bool(role),
+            isLeader=leader,
+            watch=watch,
+            requests=[
+                dict(key=k, **{a: v[a] for a in ("name", "tg", "handle", "at")})
+                for k, v in hq_roles.pending(scoped, now).items()
+            ]
+            if leader
+            else [],
+            requested=any(
+                x["tg"] == str(user["id"])
+                for x in hq_roles.pending(scoped, now).values()
+            ),
+            progress=self.progress.get(clan) if can_edit else None,
+            reminders=settings.get("reminders", False),
+            margin=settings.get("margin", 25),
+            yieldHunt=board.get("config", {}).get("yieldHunt"),
+            yieldInterval=board.get("config", {}).get("yieldIntervalMs"),
+            tiers=sorted(
+                [
+                    l["baseYieldRep"]
+                    for l in lands.values()
+                    if type(l.get("baseYieldRep")) == int
+                ],
+                reverse=True,
+            ),
             apartments=self.world.homes(inv)["homes"] if owners is not None else None,
             lands=rows,
             now=now,

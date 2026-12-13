@@ -68,7 +68,16 @@ def normalize_shelters(payload):
     return sorted(result, key=lambda item: (item["region"], item["id"]))
 
 
-async def collect_shelters(game, roster, previous=None, *, retry_failed=False):
+async def collect_shelters(
+    game,
+    roster,
+    previous=None,
+    *,
+    retry_failed=False,
+    selected=None,
+    sequential=False,
+    progress=None,
+):
     now = time.time()
     previous = previous or {}
     if (
@@ -82,13 +91,22 @@ async def collect_shelters(game, roster, previous=None, *, retry_failed=False):
         for m in roster["members"]
         if not retry_failed or old.get(m["user_id"], {}).get("status") != "ok"
     ]
-    semaphore, halted = asyncio.Semaphore(CONCURRENCY), asyncio.Event()
+    if selected:
+        targets = [uid for uid in targets if uid == selected]
+    semaphore, halted = (
+        asyncio.Semaphore(1 if sequential else CONCURRENCY),
+        asyncio.Event(),
+    )
     blocked_until = previous.get("blocked_until", 0)
     results = {}
 
     async def fetch(uid):
         nonlocal blocked_until
         async with semaphore:
+            if sequential and not halted.is_set():
+                await asyncio.sleep(0.35)
+                if progress is not None:
+                    progress["done"] += 1
             if halted.is_set() or time.time() < blocked_until:
                 return {"error": "retry_deferred"}
             try:
@@ -125,7 +143,10 @@ async def collect_shelters(game, roster, previous=None, *, retry_failed=False):
         }
         tasks = {asyncio.create_task(fetch(uid)): uid for uid in targets}
         try:
-            done, pending = await asyncio.wait(tasks, timeout=BATCH_TIMEOUT)
+            done, pending = await asyncio.wait(
+                tasks,
+                timeout=BATCH_TIMEOUT if not sequential else max(30, len(targets) * 3),
+            )
             results = {tasks[task]: task.result() for task in done}
             results.update(
                 {tasks[task]: {"error": "batch_timeout"} for task in pending}
@@ -167,7 +188,11 @@ async def collect_shelters(game, roster, previous=None, *, retry_failed=False):
                 "status": "stale" if known else "unknown",
                 "error": result["error"],
             }
-    complete = all(member["status"] == "ok" for member in members.values())
+    complete = all(
+        member.get("status") == "ok"
+        and (not selected or now - member.get("observed_at", 0) < 600)
+        for member in members.values()
+    )
     return {
         "schema_version": SCHEMA_VERSION,
         "clan_id": roster["id"],
