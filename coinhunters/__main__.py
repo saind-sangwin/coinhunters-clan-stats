@@ -10,6 +10,9 @@ from pathlib import Path
 from aiohttp import web
 
 from . import (
+    market,
+    showcase,
+    siege_forecast,
     alerts,
     board_lifecycle,
     command_menu,
@@ -127,6 +130,9 @@ async def run():
     async def board():
         snapshot = await game.snapshot()
         snapshot["land_limits"] = await land_limits.fetch_limits(game, snapshot)
+        observed = datetime.now(timezone.utc).isoformat()
+        state.set("latest", dict(at=observed, snapshot=snapshot))
+        siege_forecast.observe(state, observed, snapshot, cfg)
         alerts.observe(state, snapshot, cfg)
         parts = pagination.compose_messages(
             snapshot, None, datetime.now(timezone.utc).isoformat(), cfg
@@ -141,6 +147,10 @@ async def run():
             )
         await attempt("alerts", alerts.deliver(state, bot, game, cfg))
 
+    async def listings():
+        for kind in market.TYPES:
+            await attempt("market " + kind, market.refresh(state, game, kind))
+
     try:
         await bot.initialize()
         await second.initialize()
@@ -148,11 +158,15 @@ async def run():
         contributions.schema(state)
         if cfg["miniapp_url"]:
             runner = web.AppRunner(
-                miniapp.application(state, cfg["bot_token"]), access_log=None
+                miniapp.application(state, cfg["bot_token"], game, cfg["own_clan_id"]),
+                access_log=None,
             )
             await runner.setup()
             await web.TCPSite(runner, "127.0.0.1", cfg["miniapp_port"]).start()
         async with asyncio.TaskGroup() as group:
+            if cfg["miniapp_url"]:
+                group.create_task(periodic(60, listings))
+                group.create_task(showcase.worker(state.db, bot))
             group.create_task(poll(state, bot, game, cfg, lock))
             for name, job in [("stats", stats), ("siege", sieges), ("board", board)]:
                 group.create_task(periodic(cfg[name + "_interval"], job))

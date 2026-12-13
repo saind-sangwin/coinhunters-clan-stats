@@ -118,7 +118,9 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("120", data["rich_message"]["html"])
 
     def signed(self, stamp):
-        fields = dict(auth_date=str(stamp), user=json.dumps(dict(username="Alice")))
+        fields = dict(
+            auth_date=str(stamp), user=json.dumps(dict(id=11, username="Alice"))
+        )
         signed = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
         key = hmac.digest(b"WebAppData", b"test-token", "sha256")
         fields["hash"] = hmac.new(key, signed.encode(), hashlib.sha256).hexdigest()
@@ -126,7 +128,9 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_miniapp(self):
         async with TestClient(
-            TestServer(miniapp.application(self.state, "test-token"))
+            TestServer(
+                miniapp.application(self.state, "test-token", self.game, "group")
+            )
         ) as client:
             for path in ["/", "/mobile_statistics.js", "/statistics_boot.js"]:
                 response = await client.get(path)
@@ -151,6 +155,16 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
                     "/api", headers=headers, json=dict(route=route)
                 )
 
+            world = await (await request("world")).json()
+            self.assertEqual(len(world["points"]), 46)
+            self.assertNotIn("test-session", str(world))
+            for url in [
+                "/map-image",
+                "/art/locations/bridge.png",
+                "/clan_map.js",
+                "/clan_map.css",
+            ]:
+                self.assertEqual((await client.get(url)).status, 200)
             stats = await (await request("reports")).json()
             self.assertEqual(stats["member"]["coins"], 120)
             self.assertEqual(stats["series"][0]["values"]["coins"], 120)
@@ -158,3 +172,42 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
             plan = await (await request("huntplan")).json()
             self.assertEqual(plan["breakdown"]["rows"][0]["amount"], 7)
             self.assertEqual((await request("other")).status, 400)
+
+    async def test_dashboard(self):
+        from coinhunters import siege_forecast
+
+        board = await self.game.snapshot()
+        siege_forecast.observe(self.state, self.now, board, self.cfg)
+        self.state.set("latest", dict(at=self.now, snapshot=board))
+        async with TestClient(
+            TestServer(
+                miniapp.application(self.state, "test-token", self.game, "group")
+            )
+        ) as client:
+            headers = {"Authorization": self.signed(int(time.time()))}
+
+            async def query(part):
+                return await client.post(
+                    "/api", headers=headers, json=dict(route="hq", part=part)
+                )
+
+            response = await query("overview")
+            self.assertEqual(response.status, 200)
+            data = await response.json()
+            self.assertEqual(len(data["points"]), 46)
+            self.assertEqual(data["viewerName"], "Alice")
+            self.assertEqual(data["lands"][0]["status"], "free")
+            self.assertEqual((await query("plans")).status, 403)
+            roster = await contributions.get(self.game, "/clan")
+            roster["leaderId"] = "a"
+            contributions.save_roster(self.state, roster, time.time())
+
+            async def resolve(game, endpoint):
+                self.assertEqual(endpoint, "/clan")
+                return roster
+
+            with patch.object(contributions, "get", resolve):
+                data = await (await query("plans")).json()
+            self.assertEqual(len(data["cycles"]), 4)
+            self.assertIn("completed", [r["state"] for r in data["cycles"]])
+            self.assertNotIn("userId", str(data))

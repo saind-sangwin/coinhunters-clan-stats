@@ -51,10 +51,17 @@ def command_region(message):
     match = COMMAND.match(message.get("text", ""))
     if not match:
         return None
-    argument = message["text"][match.end() :].strip().casefold()
-    for code, label in NAMES.items():
-        if argument in (code.casefold(), label.casefold()):
-            return code
+    if not any(e.get("type") == "custom_emoji" for e in message.get("entities", [])):
+
+        def normalize(name):
+            return " ".join(name.casefold().replace("ё", "е").replace("-", " ").split())
+
+        argument = message["text"][match.end() :].strip().casefold()
+        if argument in NAMES:
+            return argument
+        labels = {normalize(label): k for k, label in NAMES.items()}
+        labels.update({"радио вышка": "radiostation", "сос убежище": "sos-shelter"})
+        return labels.get(normalize(argument))
     mapping = {str(v["custom_emoji_id"]): k for k, v in read_location_emojis().items()}
     for region, tiles in read_mosaics().items():
         mapping.update({str(t["custom_emoji_id"]): region for t in tiles})

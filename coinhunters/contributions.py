@@ -42,6 +42,14 @@ def schema(state):
 
 
 def health(state, clan, source, now, error=None, gap=0):
+    if source in ("mission", "ledger") and not error:
+        last = state.db.execute(
+            "SELECT last FROM contribution_health WHERE clan=? AND source=?",
+            (clan, source),
+        ).fetchone()
+        if last and last[0] and (gap or now - last[0] > 600):
+            # Only the affected mission windows should carry a collection warning.
+            snapshot(state, clan, source + "_gap", {"start": last[0], "end": now}, now)
     state.db.execute(
         """
         INSERT INTO contribution_health VALUES (?,?,?,?,?,?)

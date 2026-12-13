@@ -1,0 +1,526 @@
+{
+  "points": [
+    {
+      "id": "training-camp",
+      "x": 78.5,
+      "y": 93.80938
+    },
+    {
+      "id": "survivor-camp",
+      "x": 57.25,
+      "y": 87.06912
+    },
+    {
+      "id": "supply-barn",
+      "x": 64.25,
+      "y": 80.69336
+    },
+    {
+      "id": "circus",
+      "x": 35.25,
+      "y": 80.69336
+    },
+    {
+      "id": "haystack-field",
+      "x": 78.75,
+      "y": 80.69336
+    },
+    {
+      "id": "fuel-depot",
+      "x": 57.25,
+      "y": 74.3176
+    },
+    {
+      "id": "bulldozer-yard",
+      "x": 42.75,
+      "y": 74.3176
+    },
+    {
+      "id": "checkpoint-charlie",
+      "x": 64.25,
+      "y": 67.94184
+    },
+    {
+      "id": "fuel",
+      "x": 78.75,
+      "y": 67.94184
+    },
+    {
+      "id": "muddy-patch",
+      "x": 49.75,
+      "y": 67.94184
+    },
+    {
+      "id": "swampy-ground",
+      "x": 42.75,
+      "y": 61.56608
+    },
+    {
+      "id": "ruined-house",
+      "x": 28.25,
+      "y": 74.3176
+    },
+    {
+      "id": "ufo",
+      "x": 13.75,
+      "y": 74.3176
+    },
+    {
+      "id": "sos-shelter",
+      "x": 20.75,
+      "y": 67.94184
+    },
+    {
+      "id": "wrecked-house",
+      "x": 28.25,
+      "y": 61.56608
+    },
+    {
+      "id": "robbed-truck",
+      "x": 71.75,
+      "y": 61.56608
+    },
+    {
+      "id": "water-plant",
+      "x": 64.25,
+      "y": 55.19032
+    },
+    {
+      "id": "abandoned-checkpoint",
+      "x": 35.25,
+      "y": 55.19032
+    },
+    {
+      "id": "stadion",
+      "x": 20.75,
+      "y": 55.19032
+    },
+    {
+      "id": "helipad",
+      "x": 28.25,
+      "y": 48.81456
+    },
+    {
+      "id": "soon-airdrop",
+      "x": 42.75,
+      "y": 48.81456
+    },
+    {
+      "id": "las-vegas",
+      "x": 57.25,
+      "y": 48.81456
+    },
+    {
+      "id": "bay",
+      "x": 64.25,
+      "y": 42.43879
+    },
+    {
+      "id": "pirates",
+      "x": 78.75,
+      "y": 42.43879
+    },
+    {
+      "id": "west-lighthouse",
+      "x": 86.25,
+      "y": 48.81456
+    },
+    {
+      "id": "radiostation",
+      "x": 20.75,
+      "y": 42.43879
+    },
+    {
+      "id": "cemetery",
+      "x": 49.75,
+      "y": 42.43879
+    },
+    {
+      "id": "mines",
+      "x": 86.25,
+      "y": 36.06303
+    },
+    {
+      "id": "metro-1",
+      "x": 49.75,
+      "y": 29.68727
+    },
+    {
+      "id": "containers",
+      "x": 78.75,
+      "y": 29.68727
+    },
+    {
+      "id": "volcano",
+      "x": 64.25,
+      "y": 29.68727
+    },
+    {
+      "id": "titanium-plant",
+      "x": 42.75,
+      "y": 23.31151
+    },
+    {
+      "id": "nuclear-power-plant",
+      "x": 49.75,
+      "y": 16.93575
+    },
+    {
+      "id": "military-plant",
+      "x": 64.25,
+      "y": 16.93575
+    },
+    {
+      "id": "fishing-spot-1",
+      "x": 48.75,
+      "y": 81.56121
+    },
+    {
+      "id": "fishing-spot-2",
+      "x": 85.25,
+      "y": 62.43392
+    },
+    {
+      "id": "fishing-spot-3",
+      "x": 41.75,
+      "y": 36.93088
+    },
+    {
+      "id": "fishing-spot-4",
+      "x": 56.25,
+      "y": 24.17935
+    },
+    {
+      "id": "pyramid",
+      "x": 29.8825,
+      "y": 92.93141
+    },
+    {
+      "id": "bridge",
+      "x": 64.25,
+      "y": 4.1842
+    },
+    {
+      "id": "highway",
+      "x": 71.75,
+      "y": 10.56
+    },
+    {
+      "id": "infected-island",
+      "x": 13.75,
+      "y": 23.3115
+    },
+    {
+      "id": "fort-yellow",
+      "x": 86.25,
+      "y": 74.3176
+    },
+    {
+      "id": "fort-green",
+      "x": 13.75,
+      "y": 61.5661
+    },
+    {
+      "id": "fort-blue",
+      "x": 13.75,
+      "y": 36.063
+    },
+    {
+      "id": "fort-violet",
+      "x": 86.25,
+      "y": 23.3115
+    }
+  ],
+  "items": {
+    "pizza-slice:common": [
+      "Пицца",
+      "https://coinhuntersgame.com/assets/items/pizza-slice.png",
+      "item_pizza-slice_common.png"
+    ],
+    "leather:uncommon": [
+      "Кожа",
+      "https://coinhuntersgame.com/assets/items/leather.png",
+      "item_leather_uncommon.png"
+    ],
+    "zombie-blood:uncommon": [
+      "Кровь зомби",
+      "https://coinhuntersgame.com/assets/items/zombie-blood.png",
+      "item_zombie-blood_uncommon.png"
+    ],
+    "meat:common": [
+      "Мясо",
+      "https://coinhuntersgame.com/assets/items/meat.png",
+      "item_meat_common.png"
+    ],
+    "hammer:rare": [
+      "Молоток",
+      "https://coinhuntersgame.com/assets/items/hammer.png",
+      "item_hammer_rare.png"
+    ],
+    "lucky-clever:common": [
+      "Счастливый клевер",
+      "https://coinhuntersgame.com/assets/items/lucky-clever.png",
+      "item_lucky-clever_common.png"
+    ],
+    "rope:uncommon": [
+      "Верёвка",
+      "https://coinhuntersgame.com/assets/items/rope.png",
+      "item_rope_uncommon.png"
+    ],
+    "zombie-tooth:uncommon": [
+      "Зуб зомби",
+      "https://coinhuntersgame.com/assets/items/zombie-tooth.png",
+      "item_zombie-tooth_uncommon.png"
+    ],
+    "plastic-bottle:uncommon": [
+      "Пластиковая бутылка",
+      "https://coinhuntersgame.com/assets/items/plastic-bottle.png",
+      "item_plastic-bottle_uncommon.png"
+    ],
+    "food-can:common": [
+      "Консерва с едой",
+      "https://coinhuntersgame.com/assets/items/food-can.png",
+      "item_food-can_common.png"
+    ],
+    "gasoline:uncommon": [
+      "Бензин",
+      "https://coinhuntersgame.com/assets/items/gasoline.png",
+      "item_gasoline_uncommon.png"
+    ],
+    "screw:rare": [
+      "Гайка",
+      "https://coinhuntersgame.com/assets/items/screw.png",
+      "item_screw_rare.png"
+    ],
+    "wrench:epic": [
+      "Гаечный ключ",
+      "https://coinhuntersgame.com/assets/items/wrench.png",
+      "item_wrench_epic.png"
+    ],
+    "saltpeter:rare": [
+      "Селитра",
+      "https://coinhuntersgame.com/assets/items/saltpeter.png",
+      "item_saltpeter_rare.png"
+    ],
+    "microchip:epic": [
+      "Микрочип",
+      "https://coinhuntersgame.com/assets/items/microchip.png",
+      "item_microchip_epic.png"
+    ],
+    "bomb:uncommon": [
+      "Бомба",
+      "https://coinhuntersgame.com/assets/items/bomb.png",
+      "item_bomb_uncommon.png"
+    ],
+    "wood:uncommon": [
+      "Доска",
+      "https://coinhuntersgame.com/assets/items/wood.png",
+      "item_wood_uncommon.png"
+    ],
+    "swamp-oyster:uncommon": [
+      "Болотная устрица",
+      "https://coinhuntersgame.com/assets/items/swamp-oyster.png",
+      "item_swamp-oyster_uncommon.png"
+    ],
+    "chemicals:uncommon": [
+      "Химикаты",
+      "https://coinhuntersgame.com/assets/items/chemicals.png",
+      "item_chemicals_uncommon.png"
+    ],
+    "rubber:uncommon": [
+      "Резина",
+      "https://coinhuntersgame.com/assets/items/rubber.png",
+      "item_rubber_uncommon.png"
+    ],
+    "tree-powder:rare": [
+      "Древесная Мука",
+      "https://coinhuntersgame.com/assets/items/tree-powder.png",
+      "item_tree-powder_rare.png"
+    ],
+    "glass:rare": [
+      "Стекло",
+      "https://coinhuntersgame.com/assets/items/glass.png",
+      "item_glass_rare.png"
+    ],
+    "dirty-textile:common": [
+      "Грязная ткань",
+      "https://coinhuntersgame.com/assets/items/dirty-textile.png",
+      "item_dirty-textile_common.png"
+    ],
+    "super-glue:uncommon": [
+      "Супер клей",
+      "https://coinhuntersgame.com/assets/items/super-glue.png",
+      "item_super-glue_uncommon.png"
+    ],
+    "bolt:rare": [
+      "Болт",
+      "https://coinhuntersgame.com/assets/items/bolt.png",
+      "item_bolt_rare.png"
+    ],
+    "copper-wire:uncommon": [
+      "Медная проволока",
+      "https://coinhuntersgame.com/assets/items/copper-wire.png",
+      "item_copper-wire_uncommon.png"
+    ],
+    "fishing-line:rare": [
+      "Леска",
+      "https://coinhuntersgame.com/assets/items/fishing-line.png",
+      "item_fishing-line_rare.png"
+    ],
+    "battery:epic": [
+      "Батарея",
+      "https://coinhuntersgame.com/assets/items/battery.png",
+      "item_battery_epic.png"
+    ],
+    "bamboo_v2:uncommon": [
+      "Бамбук",
+      "https://coinhuntersgame.com/assets/items/bamboo_v2.png",
+      "item_bamboo_v2_uncommon.png"
+    ],
+    "salted-fish:common": [
+      "Соленая рыба",
+      "https://coinhuntersgame.com/assets/items/salted-fish.png",
+      "item_salted-fish_common.png"
+    ],
+    "fish-hook:epic": [
+      "Крючок",
+      "https://coinhuntersgame.com/assets/items/fish-hook.png",
+      "item_fish-hook_epic.png"
+    ],
+    "pirate-rum:rare": [
+      "Пиратский ром",
+      "https://coinhuntersgame.com/assets/items/pirate-rum.png",
+      "item_pirate-rum_rare.png"
+    ],
+    "pirates-gold:epic": [
+      "Пиратское золото",
+      "https://coinhuntersgame.com/assets/items/pirates-gold.png",
+      "item_pirates-gold_epic.png"
+    ],
+    "silver-bar:rare": [
+      "Серебряный слиток",
+      "https://coinhuntersgame.com/assets/items/silver-bar.png",
+      "item_silver-bar_rare.png"
+    ],
+    "iron-bar:uncommon": [
+      "Металлический слиток",
+      "https://coinhuntersgame.com/assets/items/iron-bar.png",
+      "item_iron-bar_uncommon.png"
+    ],
+    "tickets:epic": [
+      "Билеты Безумного Макса",
+      "https://coinhuntersgame.com/assets/tickets_v2.png",
+      "item_tickets_epic.png"
+    ],
+    "coupon-hunt-5:epic": [
+      "5 HUNT Coupon",
+      "https://coinhuntersgame.com/assets/items/coupon-gold.png",
+      "item_coupon-hunt-5_epic.png"
+    ],
+    "paint-spray:epic": [
+      "Краска-спрей",
+      "https://coinhuntersgame.com/assets/items/paint-spray.png",
+      "item_paint-spray_epic.png"
+    ],
+    "molded-bread:rare": [
+      "Заплесневелый хлеб",
+      "https://coinhuntersgame.com/assets/items/molded-bread.png",
+      "item_molded-bread_rare.png"
+    ],
+    "titanium-alloy:epic": [
+      "Титановый сплав",
+      "https://coinhuntersgame.com/assets/items/titanium-alloy.png",
+      "item_titanium-alloy_epic.png"
+    ],
+    "radioactive-tuna:rare": [
+      "Радиоактивный тунец",
+      "https://coinhuntersgame.com/assets/items/radioactive-tuna.png",
+      "item_radioactive-tuna_rare.png"
+    ],
+    "blue-tape:epic": [
+      "Синяя изолента",
+      "https://coinhuntersgame.com/assets/items/blue-tape.png",
+      "item_blue-tape_epic.png"
+    ],
+    "magnet:rare": [
+      "Магнит",
+      "https://coinhuntersgame.com/assets/items/magnet.png",
+      "item_magnet_rare.png"
+    ],
+    "blow-torch:epic": [
+      "Паяльная лампа",
+      "https://coinhuntersgame.com/assets/items/blow-torch.png",
+      "item_blow-torch_epic.png"
+    ],
+    "land-mine:rare": [
+      "Мина",
+      "https://coinhuntersgame.com/assets/items/land-mine.png",
+      "item_land-mine_rare.png"
+    ],
+    "pearl:common": [
+      "Жемчужина",
+      "https://coinhuntersgame.com/assets/items/pearl.png",
+      "item_pearl_common.png"
+    ],
+    "emerald:uncommon": [
+      "Изумруд",
+      "https://coinhuntersgame.com/assets/items/emerald.png",
+      "item_emerald_uncommon.png"
+    ],
+    "lapis-lazuli:rare": [
+      "Лазурит",
+      "https://coinhuntersgame.com/assets/items/lapis-lazuli.png",
+      "item_lapis-lazuli_rare.png"
+    ],
+    "amethyst:epic": [
+      "Аметист",
+      "https://coinhuntersgame.com/assets/items/amethyst.png",
+      "item_amethyst_epic.png"
+    ],
+    "shrimp:uncommon": [
+      "Креветка",
+      "https://coinhuntersgame.com/assets/items/shrimp.png",
+      "item_shrimp_uncommon.png"
+    ],
+    "pyramid-ticket:legendary": [
+      "Билет в Пирамиды",
+      "https://coinhuntersgame.com/assets/items/pyramid-ticket.png",
+      "item_pyramid-ticket_legendary.png"
+    ],
+    "bus-ticket:artifact": [
+      "Билет на автобус",
+      "https://coinhuntersgame.com/assets/items/bus-ticket.png",
+      "item_bus-ticket_artifact.png"
+    ],
+    "pyramid-chest-grey:common": [
+      "Сундук Мумии",
+      "https://coinhuntersgame.com/assets/items/pyramid-chest-grey.png",
+      "item_pyramid-chest-grey_common.png"
+    ],
+    "pyramid-chest-scarab:rare": [
+      "Сундук Скарабея",
+      "https://coinhuntersgame.com/assets/items/pyramid-chest-scarab.png",
+      "item_pyramid-chest-scarab_rare.png"
+    ],
+    "pyramid-chest-anubis:epic": [
+      "Сундук Анубиса",
+      "https://coinhuntersgame.com/assets/items/pyramid-chest-anubis.png",
+      "item_pyramid-chest-anubis_epic.png"
+    ],
+    "pyramid-chest-pharaoh:legendary": [
+      "Сундук Фараона",
+      "https://coinhuntersgame.com/assets/items/pyramid-chest-pharaoh.png",
+      "item_pyramid-chest-pharaoh_legendary.png"
+    ],
+    "gear:epic": [
+      "Шестерня",
+      "https://coinhuntersgame.com/assets/items/gear.png",
+      "item_gear_epic.png"
+    ],
+    "steel-cable:epic": [
+      "Стальной трос",
+      "https://coinhuntersgame.com/assets/items/steel-cable.png",
+      "item_steel-cable_epic.png"
+    ]
+  }
+}

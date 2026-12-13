@@ -1,4 +1,4 @@
-from . import contribution_rich, contributions
+from . import contribution_rich, contributions, showcase
 from . import statistics_menu as menu
 from .common import MonitorError
 
@@ -20,8 +20,11 @@ GROUP_COMMANDS = [
 
 
 async def register(bot):
+    commands = STAT_COMMANDS.copy()
+    if bot.cfg.get("miniapp_url"):
+        commands.insert(1, ("shop", "Витрина и заявки на покупку"))
     for scope, pairs in [
-        ({"type": "all_private_chats"}, STAT_COMMANDS),
+        ({"type": "all_private_chats"}, commands),
         ({"type": "chat", "chat_id": bot.chat_id}, GROUP_COMMANDS),
     ]:
         await bot.call(
@@ -58,6 +61,21 @@ async def private(state, bot, update):
         if not words:
             return
         cmd = words[0].lower().split("@")[0]
+        if cmd == "/shop":
+            if not bot.cfg.get("miniapp_url"):
+                return await bot.call(
+                    "sendMessage",
+                    dict(chat_id=chat["id"], text="Витрина ещё не настроена."),
+                )
+            showcase.register(state.db, user)
+            return await bot.call(
+                "sendMessage",
+                dict(
+                    chat_id=chat["id"],
+                    text=showcase.INTRO,
+                    reply_markup=showcase.keyboard(bot),
+                ),
+            )
         if cmd == "/clanstats":
             arg = words[1].lower() if len(words) > 1 else "7"
             if arg == "all":
