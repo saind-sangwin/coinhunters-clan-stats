@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#132721" />
+    <title>CoinHunters</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: var(--tg-theme-bg-color, #101d1a);
+        --fg: var(--tg-theme-text-color, #f0f7f2);
+        --card: var(--tg-theme-secondary-bg-color, #20312d);
+        --accent: #99dfaf;
+        --ink: #13271e;
+        --line: color-mix(in srgb, var(--fg) 15%, transparent);
+        --muted: color-mix(in srgb, var(--fg) 72%, var(--bg));
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 720px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.42 Inter,
+          system-ui,
+          sans-serif;
+        padding: 0 16px calc(105px + env(safe-area-inset-bottom));
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--line);
+        padding: 12px 0;
+      }
+      header b {
+        letter-spacing: 0.06em;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        border: 0;
+        border-radius: 12px;
+        background: var(--card);
+        padding: 12px;
+        min-height: 44px;
+        text-align: left;
+      }
+      button:disabled {
+        opacity: 0.55;
+      }
+      h1 {
+        font-size: clamp(26px, 7vw, 38px);
+        line-height: 1.1;
+        margin: 24px 0 16px;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 24px 0 10px;
+      }
+      p {
+        white-space: pre-line;
+      }
+      .meta {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      input[type="search"],
+      input[type="text"],
+      select {
+        background: var(--card);
+        border: 1px solid var(--line);
+        padding: 10px;
+        border-radius: 10px;
+        min-height: 44px;
+      }
+      input[type="search"] {
+        width: 100%;
+      }
+      nav[id="nav"] {
+        position: fixed;
+        bottom: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(100%, 720px);
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+        display: flex;
+        gap: 4px;
+        background: var(--bg);
+        border-top: 1px solid var(--line);
+        z-index: 2;
+      }
+      nav[id="nav"] button {
+        flex: 1;
+        text-align: center;
+        font-size: 13px;
+        background: transparent;
+      }
+      nav[id="nav"] button[aria-current="true"] {
+        background: var(--card);
+        font-weight: 700;
+      }
+      #notice {
+        color: var(--muted);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      :root {
+        --accent: #8ed7ff;
+        --ink: #0e2638;
+        --card: var(--tg-theme-secondary-bg-color, #1b2834);
+        --bg: var(--tg-theme-bg-color, #111a22);
+        --fg: var(--tg-theme-text-color, #edf5fc);
+      }
+      body {
+        font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      }
+      header {
+        gap: 10px;
+      }
+      header > div {
+        flex: 1;
+      }
+      header b {
+        font-size: 14px;
+        letter-spacing: 0.12em;
+      }
+      #close {
+        border-radius: 24px;
+        background: transparent;
+        border: 1px solid var(--line);
+        font-size: 14px;
+      }
+      h1 {
+        font-size: clamp(29px, 8vw, 38px);
+        letter-spacing: -0.045em;
+      }
+      h2 {
+        font-size: 18px;
+        letter-spacing: -0.025em;
+      }
+      #notice:empty {
+        display: none;
+      }
+      nav[id="nav"] button[aria-current="true"] {
+        box-shadow: inset 0 -3px var(--accent);
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .read-detail {
+        border-bottom: 1px solid var(--line);
+        padding: 0 4px;
+      }
+      .read-detail summary,
+      .report-page summary {
+        min-height: 44px;
+        cursor: pointer;
+        padding: 12px 0;
+        font-weight: 600;
+      }
+      .read-detail p,
+      .report-page {
+        overflow-wrap: anywhere;
+      }
+      nav[id="nav"] {
+        gap: 1px;
+        padding-inline: 4px;
+      }
+      nav[id="nav"] button {
+        padding-inline: 2px;
+        font-size: clamp(11px, 3vw, 14px);
+      }
+      .stat-periods {
+        display: flex;
+        gap: 3px;
+        padding: 4px;
+        background: var(--card);
+        border-radius: 14px;
+      }
+      .stat-periods button {
+        background: transparent;
+        flex: 1;
+        text-align: center;
+        padding: 8px 2px;
+        font-size: 14px;
+      }
+      .stat-periods button[aria-pressed="true"] {
+        background: var(--accent);
+        color: var(--ink);
+        font-weight: 700;
+      }
+      .stat-clan {
+        font-weight: 650;
+        color: var(--muted);
+        margin: 16px 0 8px;
+      }
+      .stat-kpis {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .stat-kpi {
+        border: 1px solid var(--line);
+        padding: 12px;
+        border-radius: 14px;
+        display: grid;
+        gap: 4px;
+        background: var(--card);
+        min-width: 0;
+      }
+      .stat-kpi small {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .stat-kpi strong {
+        font-size: clamp(22px, 6vw, 32px);
+        overflow-wrap: anywhere;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+      }
+      .stat-kpi[aria-pressed="true"] {
+        border-color: #3982a8;
+        box-shadow: inset 3px 0 #3982a8;
+      }
+      .stat-panel {
+        padding: 15px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        margin: 12px 0;
+      }
+      .stat-panel h2,
+      .stat-dialog h2 {
+        margin: 0 0 3px;
+      }
+      .stat-panel input[type="search"] {
+        margin-top: 10px;
+      }
+      .stat-plot {
+        position: relative;
+        height: 104px;
+        margin: 16px 0 4px;
+        border-bottom: 1px solid var(--line);
+        background: repeating-linear-gradient(
+          to top,
+          transparent 0 calc(33% - 1px),
+          var(--line) 33%
+        );
+      }
+      .stat-bars {
+        height: 100%;
+        display: flex;
+        gap: 1px;
+      }
+      .stat-col {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+      }
+      .stat-col i {
+        display: block;
+        position: absolute;
+        width: 100%;
+        background: #5298bc;
+        border-radius: 2px 2px 0 0;
+      }
+      .stat-col.on {
+        outline: 1px solid #5598b8;
+      }
+      .stat-col.on i {
+        background: #2c9dd6;
+      }
+      .stat-col i.negative {
+        background: #ba7e46;
+      }
+      .stat-plot input {
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: crosshair;
+      }
+      .stat-plot:focus-within {
+        outline: 2px solid #5298bc;
+      }
+      .stat-axis,
+      .stat-rank > div:first-child {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .stat-axis {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .stat-tip {
+        display: block;
+        margin-top: 9px;
+        font-size: 14px;
+      }
+      .stat-rank {
+        display: block;
+        width: 100%;
+        padding: 10px 0;
+        background: transparent;
+        border-radius: 0;
+      }
+      .stat-rank span {
+        overflow-wrap: anywhere;
+      }
+      .stat-track {
+        height: 5px;
+        background: var(--line);
+        margin-top: 6px;
+        border-radius: 6px;
+      }
+      .stat-track i {
+        display: block;
+        height: 100%;
+        background: #4b9ac0;
+        border-radius: inherit;
+      }
+      .stat-dialog {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--bg);
+        color: var(--fg);
+        padding: 18px;
+        width: min(92%, 480px);
+        max-height: 80dvh;
+        overflow: auto;
+      }
+      .stat-dialog::backdrop {
+        background: #0009;
+      }
+      .stat-dialog .stat-kpi strong {
+        font-size: 20px;
+      }
+      .stat-dialog > button {
+        width: 100%;
+        text-align: center;
+      }
+      .stat-topline {
+        display: flex;
+        justify-content: space-between;
+        overflow-wrap: anywhere;
+        align-items: center;
+        gap: 10px;
+      }
+      .stat-topline img {
+        width: 40px;
+        height: 40px;
+      }
+      .stat-col.missing {
+        background: repeating-linear-gradient(
+          135deg,
+          transparent 0 4px,
+          var(--line) 4px 5px
+        );
+      }
+      .stat-periods button {
+        white-space: nowrap;
+        font-size: clamp(12px, 3.2vw, 14px);
+      }
+      .personal-stats {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 10px 0 14px;
+        width: 100%;
+        padding: 12px 14px;
+        background: var(--card);
+      }
+      .personal-stats strong {
+        color: var(--accent);
+        overflow-wrap: anywhere;
+        text-align: right;
+      }
+      .stat-periods {
+        margin-bottom: 12px;
+      }
+      .stat-kpi {
+        container-type: inline-size;
+        padding: 12px 10px;
+      }
+      .stat-kpi strong {
+        font-size: clamp(14px, 14cqi, 26px);
+      }
+      .stat-dialog .stat-kpi strong {
+        font-size: clamp(12px, 10cqi, 20px);
+      }
+      select {
+        width: 100%;
+        min-height: 44px;
+      }
+      #nav button {
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span aria-hidden="true">📊</span>
+      <div><b>COINHUNTERS</b></div>
+      <button id="close">В чат</button>
+    </header>
+    <main>
+      <h1 id="title">CoinHunters</h1>
+      <p id="notice" role="status">Загрузка…</p>
+      <div id="view"></div>
+    </main>
+    <nav id="nav" aria-label="Разделы приложения" hidden></nav>
+    <script src="/mobile_statistics.js"></script>
+    <script src="/statistics_boot.js"></script>
+  </body>
+</html>

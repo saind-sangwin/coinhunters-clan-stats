@@ -1,0 +1,9 @@
+bot_token = ""
+chat_id = 0
+game_init_data = ""
+timezone = "UTC"
+miniapp_url = ""
+miniapp_port = 8080
+board_interval = 60
+stats_interval = 120
+siege_interval = 600
